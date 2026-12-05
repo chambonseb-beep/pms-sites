@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PMS Sites">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#1E7364">
+<link rel="manifest" href="sites.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>PMS Sites</title>
+<style>
+/* VOICE  sobre, tableau de bord d'exploitation, lisible au soleil sur un téléphone
+   IDEA   le tableau de quart d'un dispatching : une ligne par site, un total en tête
+   PICTURE la courbe du jour (PV au-dessus, usine en dessous) de la sélection
+   COLOUR charte Romande Energie : vert 1E7364, menthe 99DDCD, sable F3CA7E, rouge BC2749, gris 414141
+   TYPE   police système, chiffres tabulaires ; LAYOUT une colonne, onglets de sites défilants */
+:root{--bg:#f6f7f5;--card:#fff;--ink:#414141;--mute:#6f7471;--line:#e3e6e2;--green:#1E7364;--mint:#99DDCD;
+  --sand:#F3CA7E;--red:#BC2749;--pv:#e0a526;--grid:#8F4BA2;--bat:#1E7364;--load:#414141}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:5;background:var(--green);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 0}
+.top{display:flex;align-items:center;gap:10px;max-width:900px;margin:0 auto}
+.top h1{font-size:20px;margin:0;flex:1;font-weight:700}
+.top small{font-weight:400;opacity:.8;font-size:13px}
+button,.btn{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid var(--sand);outline-offset:2px}
+header button{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.3);color:#fff}
+.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;max-width:900px;margin:10px auto 0;padding-bottom:10px}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;min-height:38px;border-radius:19px;padding:0 14px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:15px}
+.tab[aria-current=true]{background:#fff;color:var(--green);font-weight:700}
+.tab .dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--mint)}
+.tab .dot.off{background:var(--red)}.tab .dot.wait{background:#ccc}
+main{max-width:900px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--mute);font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(min-width:640px){.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.kpi{border-radius:12px;padding:12px;background:var(--bg)}
+.kpi b{display:block;font-size:clamp(24px,7vw,32px);line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi span{font-size:14px;color:var(--mute)}
+.kpi i{font-style:normal;font-size:13px;color:var(--mute);display:block}
+.kpi.pv b{color:var(--pv)}.kpi.grid b{color:var(--grid)}.kpi.bat b{color:var(--bat)}
+.soc{display:flex;align-items:center;gap:12px;margin-top:12px}
+.soc .bar{flex:1;height:14px;border-radius:7px;background:var(--line);overflow:hidden}
+.soc .bar div{height:100%;background:var(--green);border-radius:7px}
+.soc b{font-variant-numeric:tabular-nums;font-size:18px;white-space:nowrap}
+.fig{position:relative;height:230px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:6px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--c)}
+.energy{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin-top:10px;font-size:14px}
+@media(min-width:640px){.energy{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.energy b{font-variant-numeric:tabular-nums;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:9px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{color:var(--mute);font-weight:600;font-size:13px}
+tbody tr{cursor:pointer}
+td input{width:22px;height:22px;vertical-align:middle;margin:0 6px 0 0}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.warn{color:var(--red)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+input[type=text],input[type=url],textarea,select{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+textarea{min-height:90px}
+.primary{background:var(--green);color:#fff;border-color:var(--green)}
+.danger{color:var(--red)}
+.sites li{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.sites ul{list-style:none;margin:0;padding:0}
+.sites li .nm{flex:1;overflow:hidden}
+.sites li .nm small{display:block;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.sites li button{min-height:40px;padding:0 10px}
+.empty{text-align:center;padding:30px 10px}
+.hide{display:none!important}
+.stamp{font-size:12px;color:var(--mute);text-align:right;margin-top:-4px}
+@media(max-width:420px){th.opt,td.opt{display:none}}
+@media(prefers-reduced-motion:no-preference){.soc .bar div{transition:width .6s}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>PMS <small id="hsub">tous les sites</small></h1>
+    <button id="bManage" aria-label="Gérer les sites">Sites</button>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Vues"></nav>
+</header>
+<main>
+  <section id="vEmpty" class="card empty hide">
+    <p><b>Aucun site pour l'instant.</b></p>
+    <p class="note">Ajoute l'adresse de chaque site (le lien RMS Connect de son routeur).</p>
+    <div class="row" style="justify-content:center;margin-top:12px">
+      <button class="primary" id="bFirst">Ajouter un site</button>
+      <button id="bDemo">Essayer avec des sites fictifs</button>
+    </div>
+  </section>
+
+  <section id="vMain" class="hide">
+    <div class="card">
+      <h2 id="nowTitle">Puissance instantanée</h2>
+      <div class="kpis" id="kpis"></div>
+      <div class="soc" id="socRow"><span>SOC</span><div class="bar"><div id="socBar" style="width:0"></div></div><b id="socTxt">–</b></div>
+      <p class="note warn" id="vWarn"></p>
+      <div class="stamp" id="stamp"></div>
+    </div>
+    <div class="card">
+      <h2>Bilan énergétique aujourd'hui</h2>
+      <div class="fig"><svg id="chart" role="img" aria-label="Courbe du jour"></svg></div>
+      <div class="legend"><span style="--c:var(--pv)">PV</span><span style="--c:var(--load)">Usine</span><span style="--c:var(--grid)">Réseau</span><span style="--c:var(--bat)">Batterie</span></div>
+      <div class="energy" id="energy"></div>
+    </div>
+    <div class="card" id="cTable">
+      <h2>Sites agrégés <span style="font-weight:400">(décoche pour retirer un site du total)</span></h2>
+      <table><thead><tr><th>Site</th><th>PV</th><th>Réseau</th><th>Batterie</th><th class="opt">SOC</th></tr></thead><tbody id="tb"></tbody></table>
+      <p class="note">Réseau positif = soutirage, négatif = injection. Batterie positive = décharge. Puissances en kW.</p>
+    </div>
+    <div class="card hide" id="cOpen">
+      <div class="row"><a class="btn" id="aOpen" href="#" target="_blank" rel="noopener">Ouvrir l'interface du site</a></div>
+      <p class="note">Le mode expert du site garde son mot de passe : cette app ne fait que lire.</p>
+    </div>
+  </section>
+
+  <section id="vManage" class="hide">
+    <div class="card sites">
+      <h2>Mes sites</h2>
+      <ul id="siteList"></ul>
+      <p class="note" id="noSites">Aucun site.</p>
+    </div>
+    <div class="card">
+      <h2 id="formTitle">Ajouter un site</h2>
+      <form id="fSite">
+        <label class="f" for="iUrl">Adresse du site (lien RMS Connect ou adresse de l'interface)</label>
+        <input type="url" id="iUrl" required placeholder="https://…" autocomplete="off" autocapitalize="off">
+        <label class="f" for="iName">Nom (facultatif, sinon le nom réglé dans le site)</label>
+        <input type="text" id="iName" autocomplete="off">
+        <div class="row" style="margin-top:12px">
+          <button class="primary" type="submit" id="bSave">Ajouter</button>
+          <button type="button" id="bTest">Tester</button>
+          <button type="button" id="bCancelEdit" class="hide">Annuler</button>
+        </div>
+        <p class="note" id="testOut"></p>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Copier la liste vers un autre téléphone</h2>
+      <div class="row"><button id="bExport">Copier la liste</button></div>
+      <label class="f" for="iImport">Coller une liste reçue</label>
+      <textarea id="iImport" autocomplete="off"></textarea>
+      <div class="row" style="margin-top:8px"><button id="bImport">Remplacer ma liste</button></div>
+      <p class="note" id="ioOut"></p>
+    </div>
+    <div class="card">
+      <h2>Rafraîchissement</h2>
+      <select id="iEvery" aria-label="Rafraîchissement">
+        <option value="5">Toutes les 5 s</option><option value="10">Toutes les 10 s</option>
+        <option value="30">Toutes les 30 s</option><option value="60">Toutes les minutes</option>
+      </select>
+      <p class="note">Chaque lecture passe par RMS Connect : un rythme plus lent consomme moins de données.</p>
+      <div class="row" style="margin-top:12px"><button id="bDemoOff" class="hide danger">Quitter la démo</button><button id="bBack" class="primary">Retour</button></div>
+    </div>
+  </section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem("pmsSites." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem("pmsSites." + k, JSON.stringify(v)); }catch(e){} }
+};
+let sites = store.get("list", []);          // [{id, url, name, off}]  off = retiré du total
+let every = store.get("every", 10);
+let demo = store.get("demo", false);
+let view = "all";                          // "all" ou id d'un site
+let editing = null;
+const live = {};                           // id -> {data, ok, err, at, day:{date, rows:Map}, lastMin}
+
+// --- adresses -------------------------------------------------------------
+function baseOf(u){
+  let s = String(u || "").trim();
+  if (!s) return "";
+  if (!/^https?:\/\//i.test(s)) s = "https://" + s;
+  try{
+    const x = new URL(s);
+    let p = x.pathname.replace(/(expert|index\.html|sites\/?|api\/public)$/i, "");
+    if (!p.endsWith("/")) p += "/";
+    return x.origin + p;
+  }catch(e){ return ""; }
+}
+const newId = () => Math.random().toString(36).slice(2, 9);
+const save = () => store.set("list", sites);
+
+// --- lecture d'un site ----------------------------------------------------
+async function fetchSite(s){
+  const L = live[s.id] || (live[s.id] = {day:{date:null, rows:new Map()}, lastMin:-1});
+  if (demo) { L.data = demoData(s); L.ok = true; L.err = ""; L.at = Date.now(); mergeDay(L, L.data.day); return; }
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 9000);
+  try{
+    const r = await fetch(s.url + "api/public?m=" + L.lastMin, {signal: ctl.signal, cache: "no-store", credentials: "omit"});
+    if (r.status === 404) throw new Error("adresse sans EMS 1.56 ou plus récent");
+    if (!r.ok) throw new Error("réponse " + r.status);
+    const d = await r.json();
+    if (!d || !d.status) throw new Error("réponse inattendue");
+    L.data = d; L.ok = true; L.err = ""; L.at = Date.now();
+    mergeDay(L, d.day);
+  }catch(e){
+    L.ok = false;
+    L.err = e.name === "AbortError" ? "pas de réponse (lien RMS expiré ?)" :
+            (e instanceof TypeError ? "injoignable (lien expiré, ou EMS sans l'accès multi-sites)" : e.message);
+  }finally{ clearTimeout(t); }
+}
+function mergeDay(L, day){
+  if (!day) return;
+  if (day.date !== L.day.date) { L.day = {date: day.date, rows: new Map()}; L.lastMin = -1; }
+  for (const r of day.rows || []) { L.day.rows.set(r[0], r); if (r[0] > L.lastMin) L.lastMin = r[0]; }
+  // la dernière minute est encore en cours : on la redemande au tour suivant
+  if (L.lastMin >= 0) L.lastMin -= 1;
+}
+
+// --- valeurs d'un site ----------------------------------------------------
+function vals(s){
+  const L = live[s.id]; if (!L || !L.data) return null;
+  const st = L.data.status || {}, x = st.state || {};
+  const num = v => (typeof v === "number" && isFinite(v)) ? v : null;
+  const pv = st.pv_present === false ? null : num(x.pv_kw);
+  const grid = num(x.grid_kw);
+  const bat = st.battery_present === false ? null : num(x.battery_kw);
+  const load = (grid == null) ? null : (pv || 0) + grid + (bat || 0);
+  return {pv, grid, bat, load, soc: st.battery_present === false ? null : num(x.soc_pct),
+          cap: num(st.capacity_kwh) || 0, name: st.site_name || "", running: !!st.running, sim: !!st.simulated};
+}
+const label = s => s.name || (live[s.id] && live[s.id].data && live[s.id].data.status.site_name) || hostOf(s.url);
+function hostOf(u){ try{ return new URL(u).hostname.split(".")[0]; }catch(e){ return u; } }
+
+function aggregate(list){
+  const a = {pv:null, grid:null, bat:null, load:null, soc:null, n:0, socW:0, socS:0, socN:0, socA:0, socAllCap:true};
+  const add = (k, v) => { if (v != null) a[k] = (a[k] || 0) + v; };
+  for (const s of list){
+    const v = vals(s); if (!v || !live[s.id].ok) continue;
+    a.n++; add("pv", v.pv); add("grid", v.grid); add("bat", v.bat); add("load", v.load);
+    if (v.soc != null){ a.socN++; a.socA += v.soc; if (v.cap > 0){ a.socW += v.cap; a.socS += v.soc * v.cap; } else a.socAllCap = false; }
+  }
+  // SOC pondéré par la capacité quand toutes les batteries la donnent, sinon moyenne simple
+  if (a.socN) a.soc = a.socW > 0 && a.socAllCap ? a.socS / a.socW : a.socA / a.socN;
+  return a;
+}
+function dayOf(list){
+  const m = new Map();
+  for (const s of list){
+    const L = live[s.id]; if (!L || !L.day) continue;
+    for (const [k, r] of L.day.rows){
+      const o = m.get(k) || [k, null, null, null, null];
+      for (let i = 1; i <= 4; i++) if (r[i] != null) o[i] = (o[i] || 0) + r[i];
+      m.set(k, o);
+    }
+  }
+  return [...m.values()].sort((p, q) => p[0] - q[0]);
+}
+
+// --- affichage ------------------------------------------------------------
+const kw = v => v == null ? "–" : (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)).replace(".", ",") + " kW";
+const kwh = v => (v >= 1000 ? (v / 1000).toFixed(2) + " MWh" : v.toFixed(0) + " kWh").replace(".", ",");
+const sel = () => view === "all" ? sites.filter(s => !s.off) : sites.filter(s => s.id === view);
+
+function renderTabs(){
+  const dot = s => { const L = live[s.id]; return '<i class="dot ' + (!L ? "wait" : L.ok ? "" : "off") + '"></i>'; };
+  $("tabs").innerHTML = (sites.length > 1 ? '<button class="tab" data-v="all" aria-current="' + (view === "all") + '">Tous</button>' : "") +
+    sites.map(s => '<button class="tab" data-v="' + s.id + '" aria-current="' + (view === s.id) + '">' + dot(s) + " " + esc(label(s)) + "</button>").join("");
+}
+function render(){
+  if (!$("vManage").classList.contains("hide")) { renderTabs(); return; }
+  const empty = !sites.length;
+  $("vEmpty").classList.toggle("hide", !empty); $("vMain").classList.toggle("hide", empty);
+  if (sites.length === 1) view = sites[0].id;
+  if (view !== "all" && !sites.some(s => s.id === view)) view = "all";
+  renderTabs(); if (empty) return;
+  const list = sel(), one = view !== "all" ? list[0] : null;
+  const a = one ? (vals(one) || {}) : aggregate(list);
+  $("hsub").textContent = one ? label(one) : (list.length + " site" + (list.length > 1 ? "s" : "") + " au total");
+  const g = a.grid, b = a.bat;
+  $("kpis").innerHTML = [
+    ["pv", "PV", kw(a.pv), "production"],
+    ["grid", "Réseau", kw(g), g == null ? "" : g >= 0 ? "soutirage" : "injection"],
+    ["bat", "Batterie", kw(b), b == null ? "pas de batterie" : Math.abs(b) < 0.05 ? "au repos" : b > 0 ? "décharge" : "charge"],
+    ["load", "Usine", kw(a.load), "consommation"]
+  ].map(k => '<div class="kpi ' + k[0] + '"><span>' + k[1] + "</span><b>" + k[2] + "</b><i>" + k[3] + "</i></div>").join("");
+  const soc = a.soc;
+  $("socRow").classList.toggle("hide", soc == null);
+  if (soc != null){ $("socBar").style.width = Math.max(0, Math.min(100, soc)) + "%"; $("socTxt").textContent = soc.toFixed(0) + " %" + (one ? "" : " moy."); }
+  const bad = list.filter(s => live[s.id] && !live[s.id].ok);
+  const warn = bad.map(s => label(s) + " : " + live[s.id].err);
+  if (one && live[one.id] && live[one.id].ok && !a.running) warn.push("l'EMS de ce site est arrêté (valeurs pas mesurées)");
+  if (!one && bad.length) warn.unshift("Total sans " + bad.length + " site" + (bad.length > 1 ? "s" : "") + " injoignable" + (bad.length > 1 ? "s" : "") + ".");
+  $("vWarn").textContent = warn.join(" · ");
+  const ats = list.map(s => live[s.id] && live[s.id].at).filter(Boolean);
+  $("stamp").textContent = ats.length ? "Lu à " + new Date(Math.min(...ats)).toLocaleTimeString("fr-CH", {hour:"2-digit", minute:"2-digit", second:"2-digit"}) + (demo ? " · démo, valeurs fictives" : "") : "";
+  // tableau des sites (vue « Tous »)
+  $("cTable").classList.toggle("hide", !!one || sites.length < 2);
+  $("tb").innerHTML = sites.map(s => {
+    const v = vals(s), ok = live[s.id] && live[s.id].ok;
+    return '<tr data-v="' + s.id + '"><td><input type="checkbox" data-t="' + s.id + '"' + (s.off ? "" : " checked") + ' aria-label="Compter ' + esc(label(s)) + ' dans le total">' +
+      esc(label(s)) + (ok ? "" : ' <span class="warn">hors ligne</span>') + "</td><td>" + (v && ok ? kw(v.pv).replace(" kW", "") : "–") + "</td><td>" +
+      (v && ok ? kw(v.grid).replace(" kW", "") : "–") + "</td><td>" + (v && ok ? kw(v.bat).replace(" kW", "") : "–") + '</td><td class="opt">' +
+      (v && ok && v.soc != null ? v.soc.toFixed(0) + " %" : "–") + "</td></tr>";
+  }).join("");
+  $("cOpen").classList.toggle("hide", !one || demo);
+  if (one) $("aOpen").href = one.url;
+  rows = dayOf(list); drawChart();
+  const e = {pv:0, load:0, imp:0, exp:0, dis:0, chg:0};
+  for (const r of rows){ if (r[1] != null) e.pv += r[1] / 60; if (r[2] != null) e.load += r[2] / 60;
+    if (r[3] != null) { if (r[3] > 0) e.imp += r[3] / 60; else e.exp -= r[3] / 60; }
+    if (r[4] != null) { if (r[4] > 0) e.dis += r[4] / 60; else e.chg -= r[4] / 60; } }
+  $("energy").innerHTML = rows.length ? [["PV produit", e.pv], ["Usine", e.load], ["Soutiré", e.imp], ["Injecté", e.exp]]
+    .map(x => "<div>" + x[0] + " <b>" + kwh(x[1]) + "</b></div>").join("") : '<div class="note">Pas encore de bilan aujourd\'hui.</div>';
+}
+let rows = [];
+function drawChart(){
+  const s = $("chart"), W = s.clientWidth, H = s.clientHeight; if (!W || !H) return;
+  if (!rows.length){ s.innerHTML = ""; return; }
+  let mx = 1; for (const r of rows) for (let i = 1; i <= 4; i++) if (r[i] != null) mx = Math.max(mx, Math.abs(r[i]));
+  const L = W < 520 ? 34 : 44, R = 6, T = 8, B = 20, y0 = T + (H - T - B) / 2;
+  const X = m => L + (W - L - R) * m / 1440, Y = v => y0 - v / mx * (H - T - B) / 2;
+  const path = (i, sign) => { let d = "", up = false; for (const r of rows){ if (r[i] == null){ up = false; continue; }
+    d += (up ? "L" : "M") + X(r[0]).toFixed(1) + " " + Y(sign * r[i]).toFixed(1); up = true; } return d; };
+  const area = (i, sign) => { const pts = rows.filter(r => r[i] != null); if (!pts.length) return "";
+    return "M" + X(pts[0][0]).toFixed(1) + " " + y0 + pts.map(r => "L" + X(r[0]).toFixed(1) + " " + Y(sign * r[i]).toFixed(1)).join("") + "L" + X(pts[pts.length - 1][0]).toFixed(1) + " " + y0 + "Z"; };
+  let g = "";
+  for (let h = 0; h <= 24; h += (W < 520 ? 6 : 3)) g += '<line x1="' + X(h * 60) + '" x2="' + X(h * 60) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#e3e6e2"/><text x="' + X(h * 60) + '" y="' + (H - 5) + '" font-size="11" fill="#6f7471" text-anchor="' + (h === 24 ? "end" : h ? "middle" : "start") + '">' + h + "h</text>";
+  const tk = Math.round(mx);
+  g += '<text x="' + (L - 4) + '" y="' + (T + 10) + '" font-size="11" fill="#6f7471" text-anchor="end">' + tk + '</text><text x="' + (L - 4) + '" y="' + (H - B - 2) + '" font-size="11" fill="#6f7471" text-anchor="end">−' + tk + '</text><text x="' + (L - 4) + '" y="' + (y0 + 4) + '" font-size="11" fill="#6f7471" text-anchor="end">0</text>';
+  s.innerHTML = g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0 + '" y2="' + y0 + '" stroke="#b9beba"/>' +
+    '<path d="' + area(1, 1) + '" fill="#F3CA7E" fill-opacity=".55"/><path d="' + path(1, 1) + '" fill="none" stroke="#e0a526" stroke-width="1.5"/>' +
+    '<path d="' + area(2, -1) + '" fill="#414141" fill-opacity=".12"/><path d="' + path(2, -1) + '" fill="none" stroke="#414141" stroke-width="1.5"/>' +
+    '<path d="' + path(3, 1) + '" fill="none" stroke="#8F4BA2" stroke-width="1.3"/><path d="' + path(4, 1) + '" fill="none" stroke="#1E7364" stroke-width="1.3"/>';
+}
+const ro = new ResizeObserver(drawChart); ro.observe($("chart"));
+
+// --- boucle de lecture ----------------------------------------------------
+let timer = null, busy = false;
+async function tick(){
+  if (busy || document.hidden) return; busy = true;
+  try{ await Promise.all(sites.map(fetchSite)); }finally{ busy = false; }
+  render();
+}
+function restart(){ clearInterval(timer); timer = setInterval(tick, every * 1000); tick(); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+
+// --- démo (sites fictifs, rien n'est lu) -----------------------------------
+const DEMO = [{name:"Echallens", pv:180, cap:241, load:140}, {name:"Spaeter Sins", pv:420, cap:2150, load:330}, {name:"Grandson Borné-Nau", pv:95, cap:215, load:70}, {name:"Spaeter IT", pv:150, cap:0, load:60}];
+function demoProfile(d, m){
+  const sun = Math.max(0, Math.sin(Math.PI * (m - 450) / 600));
+  const pv = d.pv * sun * (0.85 + 0.15 * Math.sin(m / 7 + d.pv));
+  const load = d.load * (0.55 + 0.45 * (m > 360 && m < 1080 ? 1 : 0.3)) * (0.95 + 0.05 * Math.sin(m / 3 + d.load));
+  const bat = d.cap ? Math.max(-d.cap * 0.2, Math.min(d.cap * 0.2, (load - pv) * (pv > load ? 1 : 0.5))) : 0;
+  const grid = load - pv - bat;
+  return [m, +pv.toFixed(2), +load.toFixed(2), +grid.toFixed(2), d.cap ? +bat.toFixed(2) : null];
+}
+function demoData(s){
+  const d = DEMO.find(x => x.name === s.name) || DEMO[0], now = new Date(), m = now.getHours() * 60 + now.getMinutes();
+  const rows = []; for (let i = 0; i <= m; i++) rows.push(demoProfile(d, i));
+  const c = demoProfile(d, m + now.getSeconds() / 60);
+  return {status:{running:true, site_name:d.name, battery_present:d.cap > 0, pv_present:true, capacity_kwh:d.cap,
+    state:{pv_kw:c[1], grid_kw:c[3], battery_kw:c[4], soc_pct: d.cap ? 40 + 30 * Math.sin(m / 300 + d.cap) : null}},
+    day:{date: now.toDateString(), rows}};
+}
+
+// --- gestion des sites ----------------------------------------------------
+function showManage(on){
+  $("vManage").classList.toggle("hide", !on); $("vMain").classList.add("hide"); $("vEmpty").classList.add("hide");
+  $("bManage").textContent = on ? "Fermer" : "Sites";
+  $("bDemoOff").classList.toggle("hide", !demo);
+  if (on) renderList(); else render();
+}
+function renderList(){
+  $("noSites").classList.toggle("hide", sites.length > 0);
+  $("siteList").innerHTML = sites.map((s, i) => '<li><span class="nm">' + esc(label(s)) + "<small>" + esc(s.url) + '</small></span>' +
+    '<button data-up="' + i + '" aria-label="Monter"' + (i ? "" : " disabled") + '>↑</button><button data-ed="' + i + '">Modifier</button><button class="danger" data-del="' + i + '">Retirer</button></li>').join("");
+  $("iEvery").value = String(every);
+}
+function resetForm(){ editing = null; $("fSite").reset(); $("formTitle").textContent = "Ajouter un site"; $("bSave").textContent = "Ajouter"; $("bCancelEdit").classList.add("hide"); $("testOut").textContent = ""; }
+async function testUrl(){
+  const url = baseOf($("iUrl").value); const out = $("testOut");
+  if (!url){ out.textContent = "Adresse pas valable."; return null; }
+  out.textContent = "Lecture de " + url + "api/public …";
+  const s = {id:"test", url}; delete live.test; await fetchSite(s); const L = live.test; delete live.test;
+  if (L.ok){ const st = L.data.status; out.textContent = "OK : " + (st.site_name || "site sans nom") + (st.running ? ", EMS en marche." : ", EMS arrêté."); return st; }
+  out.textContent = "Échec : " + L.err; return null;
+}
+$("bTest").onclick = testUrl;
+$("fSite").onsubmit = async ev => {
+  ev.preventDefault();
+  const url = baseOf($("iUrl").value); if (!url){ $("testOut").textContent = "Adresse pas valable."; return; }
+  if (location.protocol === "https:" && url.startsWith("http:")){ $("testOut").textContent = "Une adresse http:// ne peut pas être lue depuis une page https:// (lien RMS Connect en https:// à utiliser)."; return; }
+  const name = $("iName").value.trim().slice(0, 40);
+  if (demo) leaveDemo();
+  if (editing){ Object.assign(editing, {url, name}); delete live[editing.id]; }
+  else sites.push({id:newId(), url, name, off:false});
+  save(); resetForm(); renderList(); tick();
+};
+$("bCancelEdit").onclick = resetForm;
+$("siteList").onclick = ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.del != null){ const s = sites[+b.dataset.del];
+    if (b.dataset.sure){ sites.splice(+b.dataset.del, 1); delete live[s.id]; save(); renderList(); }
+    else { b.dataset.sure = "1"; b.textContent = "Sûr ?"; } }
+  if (b.dataset.up != null){ const i = +b.dataset.up; [sites[i - 1], sites[i]] = [sites[i], sites[i - 1]]; save(); renderList(); }
+  if (b.dataset.ed != null){ editing = sites[+b.dataset.ed]; $("iUrl").value = editing.url; $("iName").value = editing.name || "";
+    $("formTitle").textContent = "Modifier « " + label(editing) + " »"; $("bSave").textContent = "Enregistrer"; $("bCancelEdit").classList.remove("hide"); $("iUrl").focus(); }
+};
+$("iEvery").onchange = () => { every = +$("iEvery").value; store.set("every", every); restart(); };
+$("bExport").onclick = async () => {
+  const txt = JSON.stringify(sites.filter(s => !s.demo).map(s => ({url:s.url, name:s.name || ""})));
+  try{ await navigator.clipboard.writeText(txt); $("ioOut").textContent = "Liste copiée : colle-la sur l'autre téléphone."; }
+  catch(e){ $("iImport").value = txt; $("ioOut").textContent = "Copie refusée : sélectionne le texte ci-dessus et copie-le."; }
+};
+$("bImport").onclick = () => {
+  try{ const l = JSON.parse($("iImport").value);
+    if (!Array.isArray(l)) throw 0;
+    const n = l.map(x => ({id:newId(), url:baseOf(x.url), name:String(x.name || "").slice(0, 40), off:false})).filter(x => x.url);
+    if (!n.length) throw 0;
+    sites = n; demo = false; store.set("demo", false); Object.keys(live).forEach(k => delete live[k]); save(); renderList(); tick();
+    $("ioOut").textContent = n.length + " site(s) importé(s)."; $("iImport").value = "";
+  }catch(e){ $("ioOut").textContent = "Texte pas reconnu : colle la liste copiée telle quelle."; }
+};
+function startDemo(){ demo = true; store.set("demo", true); sites = DEMO.map((d, i) => ({id:"demo" + i, url:"https://demo/", name:d.name, off:false, demo:true})); view = "all"; tick(); render(); }
+$("bDemo").onclick = startDemo;
+function leaveDemo(){ demo = false; store.set("demo", false); sites = store.get("list", []); editing = null; Object.keys(live).forEach(k => delete live[k]); }
+$("bDemoOff").onclick = () => { leaveDemo(); renderList(); $("bDemoOff").classList.add("hide"); tick(); };
+$("bFirst").onclick = () => showManage(true);
+$("bManage").onclick = () => showManage($("vManage").classList.contains("hide"));
+$("bBack").onclick = () => showManage(false);
+$("tabs").onclick = ev => { const b = ev.target.closest(".tab"); if (!b) return; view = b.dataset.v; showManage(false); render(); b.scrollIntoView({inline:"nearest", block:"nearest"}); };
+$("tb").onclick = ev => {
+  const c = ev.target.closest("input[data-t]");
+  if (c){ const s = sites.find(x => x.id === c.dataset.t); s.off = !c.checked; if (!s.demo) save(); render(); return; }
+  const tr = ev.target.closest("tr[data-v]"); if (tr){ view = tr.dataset.v; render(); scrollTo(0, 0); }
+};
+// glisser à gauche / à droite : site suivant / précédent
+let sx = null;
+document.querySelector("main").addEventListener("touchstart", e => { sx = e.touches[0].clientX; }, {passive:true});
+document.querySelector("main").addEventListener("touchend", e => {
+  if (sx == null || $("vMain").classList.contains("hide")) return; const dx = e.changedTouches[0].clientX - sx; sx = null;
+  if (Math.abs(dx) < 70) return;
+  const order = (sites.length > 1 ? ["all"] : []).concat(sites.map(s => s.id)); let i = order.indexOf(view);
+  i = Math.max(0, Math.min(order.length - 1, i + (dx < 0 ? 1 : -1))); view = order[i]; render();
+}, {passive:true});
+
+// servie par un routeur EMS : proposer ce site-là tout de suite
+if (!sites.length && !demo && /\/sites\/?$/.test(location.pathname) && location.protocol.startsWith("http")){
+  $("iUrl").value = location.origin + location.pathname.replace(/sites\/?$/, "");
+}
+if (demo) sites = DEMO.map((d, i) => ({id:"demo" + i, url:"https://demo/", name:d.name, off:false, demo:true}));
+render(); restart();
+}
+</script>
+</body>
+</html>

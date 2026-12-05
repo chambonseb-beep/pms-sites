@@ -18,7 +18,7 @@
    COLOUR charte Romande Energie : vert 1E7364, menthe 99DDCD, sable F3CA7E, rouge BC2749, gris 414141
    TYPE   police système, chiffres tabulaires ; LAYOUT une colonne, onglets de sites défilants */
 :root{--bg:#f6f7f5;--card:#fff;--ink:#414141;--mute:#6f7471;--line:#e3e6e2;--green:#1E7364;--mint:#99DDCD;
-  --sand:#F3CA7E;--red:#BC2749;--pv:#e0a526;--grid:#8F4BA2;--bat:#1E7364;--load:#414141}
+  --sand:#F3CA7E;--red:#BC2749;--pv:#e0a526;--grid:#8F4BA2;--bat:#1E7364;--load:#414141;--fcr:#A94912;--afrr:#2F6EA8}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -53,6 +53,9 @@ main{max-width:900px;margin:0 auto;padding:14px}
 .soc b{font-variant-numeric:tabular-nums;font-size:18px;white-space:nowrap}
 .fig{position:relative;height:230px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:6px}
+.legend button{font:inherit;color:inherit;background:none;border:0;padding:4px 2px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.legend button[aria-pressed="false"]{opacity:.45;text-decoration:line-through}
+.legend button::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--c)}
 .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--c)}
 .energy{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin-top:10px;font-size:14px}
 @media(min-width:640px){.energy{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -131,7 +134,7 @@ textarea{min-height:90px}
     <div class="card">
       <h2>Bilan énergétique aujourd'hui</h2>
       <div class="fig"><svg id="chart" role="img" aria-label="Courbe du jour"></svg></div>
-      <div class="legend"><span style="--c:var(--pv)">PV</span><span style="--c:var(--load)">Usine</span><span style="--c:var(--grid)">Réseau</span><span style="--c:var(--bat)">Batterie</span></div>
+      <div class="legend" id="legend"></div>
       <div class="energy" id="energy"></div>
     </div>
     <div class="card" id="cTable">
@@ -290,8 +293,9 @@ function dayOf(list){
   for (const s of list){
     const L = live[s.id]; if (!L || !L.day) continue;
     for (const [k, r] of L.day.rows){
-      const o = m.get(k) || [k, null, null, null, null];
-      for (let i = 1; i <= 4; i++) if (r[i] != null) o[i] = (o[i] || 0) + r[i];
+      const o = m.get(k) || [k, null, null, null, null, null, null];
+      // colonnes 5 et 6 (EMS 1.59) : parts FCR et aFRR de la batterie, absentes avant la 1.59
+      for (let i = 1; i <= 6; i++) if (r[i] != null) o[i] = (o[i] || 0) + r[i];
       m.set(k, o);
     }
   }
@@ -393,14 +397,31 @@ function render(){
   for (const r of rows){ if (r[1] != null) e.pv += r[1] / 60; if (r[2] != null) e.load += r[2] / 60;
     if (r[3] != null) { if (r[3] > 0) e.imp += r[3] / 60; else e.exp -= r[3] / 60; }
     if (r[4] != null) { if (r[4] > 0) e.dis += r[4] / 60; else e.chg -= r[4] / 60; } }
+  const hasF = rows.some(r => r[5] != null), hasA = rows.some(r => r[6] != null);
+  for (const r of rows){ if (r[5] != null) e.fcr = (e.fcr || 0) + Math.abs(r[5]) / 60; if (r[6] != null) e.afrr = (e.afrr || 0) + Math.abs(r[6]) / 60; }
   $("energy").innerHTML = rows.length ? [["PV produit", e.pv], ["Usine", e.load], ["Soutiré", e.imp], ["Injecté", e.exp]]
+    .concat(hasF ? [["FCR échangé", e.fcr]] : [], hasA ? [["aFRR échangé", e.afrr]] : [])
     .map(x => "<div>" + x[0] + " <b>" + kwh(x[1]) + "</b></div>").join("") : '<div class="note">Pas encore de bilan aujourd\'hui.</div>';
 }
 let rows = [];
+/* Courbes au choix (Seb, 05.12.2026) : un toucher sur la légende masque ou affiche une courbe ; choix gardé dans le téléphone.
+   FCR et aFRR (parts de la batterie, EMS 1.59 ou plus) n'apparaissent que si un site en donne. */
+const SERIES = [["pv", "PV", "--pv", 1], ["load", "Usine", "--load", 2], ["grid", "Réseau", "--grid", 3], ["bat", "Batterie", "--bat", 4],
+  ["fcr", "FCR", "--fcr", 5], ["afrr", "aFRR", "--afrr", 6]];
+let curveOff = new Set(store.get("courbesOff", []));
+function legend(){
+  const html = SERIES.filter(x => x[3] <= 4 || rows.some(r => r[x[3]] != null)).map(x => '<button type="button" data-k="' + x[0] + '" aria-pressed="' + !curveOff.has(x[0]) +
+    '" style="--c:var(' + x[2] + ')">' + x[1] + "</button>").join("");
+  const el = $("legend"); if (el.dataset.h !== html){ el.innerHTML = html; el.dataset.h = html; }
+}
+$("legend").addEventListener("click", ev => { const b = ev.target.closest("button[data-k]"); if (!b) return; const k = b.dataset.k;
+  curveOff.has(k) ? curveOff.delete(k) : curveOff.add(k); store.set("courbesOff", [...curveOff]); drawChart(); });
+const on = k => !curveOff.has(k);
 function drawChart(){
+  legend();
   const s = $("chart"), W = s.clientWidth, H = s.clientHeight; if (!W || !H) return;
   if (!rows.length){ s.innerHTML = ""; return; }
-  let mx = 1; for (const r of rows) for (let i = 1; i <= 4; i++) if (r[i] != null) mx = Math.max(mx, Math.abs(r[i]));
+  let mx = 1; for (const r of rows) for (const x of SERIES) if (on(x[0]) && r[x[3]] != null) mx = Math.max(mx, Math.abs(r[x[3]]));
   const L = W < 520 ? 34 : 44, R = 6, T = 8, B = 20, y0 = T + (H - T - B) / 2;
   const X = m => L + (W - L - R) * m / 1440, Y = v => y0 - v / mx * (H - T - B) / 2;
   const path = (i, sign) => { let d = "", up = false; for (const r of rows){ if (r[i] == null){ up = false; continue; }
@@ -412,9 +433,10 @@ function drawChart(){
   const tk = Math.round(mx);
   g += '<text x="' + (L - 4) + '" y="' + (T + 10) + '" font-size="11" fill="#6f7471" text-anchor="end">' + tk + '</text><text x="' + (L - 4) + '" y="' + (H - B - 2) + '" font-size="11" fill="#6f7471" text-anchor="end">−' + tk + '</text><text x="' + (L - 4) + '" y="' + (y0 + 4) + '" font-size="11" fill="#6f7471" text-anchor="end">0</text>';
   s.innerHTML = g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0 + '" y2="' + y0 + '" stroke="#b9beba"/>' +
-    '<path d="' + area(1, 1) + '" fill="#F3CA7E" fill-opacity=".55"/><path d="' + path(1, 1) + '" fill="none" stroke="#e0a526" stroke-width="1.5"/>' +
-    '<path d="' + area(2, -1) + '" fill="#414141" fill-opacity=".12"/><path d="' + path(2, -1) + '" fill="none" stroke="#414141" stroke-width="1.5"/>' +
-    '<path d="' + path(3, 1) + '" fill="none" stroke="#8F4BA2" stroke-width="1.3"/><path d="' + path(4, 1) + '" fill="none" stroke="#1E7364" stroke-width="1.3"/>';
+    (on("pv") ? '<path d="' + area(1, 1) + '" fill="#F3CA7E" fill-opacity=".55"/><path d="' + path(1, 1) + '" fill="none" stroke="#e0a526" stroke-width="1.5"/>' : "") +
+    (on("load") ? '<path d="' + area(2, -1) + '" fill="#414141" fill-opacity=".12"/><path d="' + path(2, -1) + '" fill="none" stroke="#414141" stroke-width="1.5"/>' : "") +
+    (on("grid") ? '<path d="' + path(3, 1) + '" fill="none" stroke="#8F4BA2" stroke-width="1.3"/>' : "") + (on("bat") ? '<path d="' + path(4, 1) + '" fill="none" stroke="#1E7364" stroke-width="1.3"/>' : "") +
+    (on("fcr") ? '<path d="' + path(5, 1) + '" fill="none" stroke="#A94912" stroke-width="1.3"/>' : "") + (on("afrr") ? '<path d="' + path(6, 1) + '" fill="none" stroke="#2F6EA8" stroke-width="1.3"/>' : "");
 }
 const ro = new ResizeObserver(drawChart); ro.observe($("chart"));
 
@@ -439,7 +461,9 @@ function demoProfile(d, m){
   const load = d.load * (0.55 + 0.45 * (m > 360 && m < 1080 ? 1 : 0.3)) * (0.95 + 0.05 * Math.sin(m / 3 + d.load));
   const bat = d.cap ? Math.max(-d.cap * 0.2, Math.min(d.cap * 0.2, (load - pv) * (pv > load ? 1 : 0.5))) : 0;
   const grid = load - pv - bat;
-  return [m, +pv.toFixed(2), +load.toFixed(2), +grid.toFixed(2), d.cap ? +bat.toFixed(2) : null];
+  // démo : Echallens tient de la FCR et de l'aFRR (parts de la batterie, comme l'EMS 1.59)
+  const svc = d.name === "Echallens", fcr = svc ? 25 * Math.sin(m / 4) : null, afrr = svc ? (m % 240 < 120 ? 30 : -20) : null;
+  return [m, +pv.toFixed(2), +load.toFixed(2), +grid.toFixed(2), d.cap ? +bat.toFixed(2) : null, svc ? +fcr.toFixed(2) : null, svc ? afrr : null];
 }
 function demoData(s){
   const d = DEMO.find(x => x.name === s.name) || DEMO[0], now = new Date(), m = now.getHours() * 60 + now.getMinutes();

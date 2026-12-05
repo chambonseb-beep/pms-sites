@@ -92,6 +92,14 @@ textarea{min-height:90px}
   <nav class="tabs" id="tabs" aria-label="Vues"></nav>
 </header>
 <main>
+  <section id="vLock" class="card empty hide">
+    <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#1E7364" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 9v1.5M15 9v1.5M12 9v4h-1M9.5 16c1.5 1 3.5 1 5 0"/></svg>
+    <p><b>PMS Sites est verrouillée.</b></p>
+    <div class="row" style="justify-content:center;margin-top:12px"><button class="primary" id="bUnlock">Déverrouiller</button></div>
+    <p class="note warn" id="lockOut"></p>
+    <p class="note hide" id="lockReset"><button class="danger" id="bLockReset">Oublier la liste et le verrou</button><br>Seulement si ta clé d'accès « PMS Sites » a été supprimée : la liste chiffrée ne pourra plus être lue.</p>
+  </section>
+
   <section id="vEmpty" class="card empty hide">
     <p><b>Aucun site pour l'instant.</b></p>
     <p class="note">Ajoute l'adresse de chaque site (le lien RMS Connect de son routeur).</p>
@@ -156,6 +164,12 @@ textarea{min-height:90px}
       <p class="note" id="ioOut"></p>
     </div>
     <div class="card">
+      <h2>Verrou Face ID / empreinte</h2>
+      <p class="note" id="lockState" style="margin-top:0"></p>
+      <div class="row" style="margin-top:8px"><button id="bLockOn" class="primary">Activer le verrou</button><button id="bLockOff" class="danger hide">Désactiver le verrou</button></div>
+      <p class="note" id="lockMsg"></p>
+    </div>
+    <div class="card">
       <h2>Rafraîchissement</h2>
       <select id="iEvery" aria-label="Rafraîchissement">
         <option value="5">Toutes les 5 s</option><option value="10">Toutes les 10 s</option>
@@ -173,9 +187,13 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const store = {
   get(k, d){ try{ const v = localStorage.getItem("pmsSites." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
-  set(k, v){ try{ localStorage.setItem("pmsSites." + k, JSON.stringify(v)); }catch(e){} }
+  set(k, v){ try{ localStorage.setItem("pmsSites." + k, JSON.stringify(v)); }catch(e){} },
+  del(k){ try{ localStorage.removeItem("pmsSites." + k); }catch(e){} }
 };
-let sites = store.get("list", []);          // [{id, url, name, off}]  off = retiré du total
+let lock = store.get("lock", null);          // {id, salt, prf} : verrou par clé d'accès (Face ID, empreinte)
+let plain = lock && lock.prf ? [] : store.get("list", []);  // liste réelle (déchiffrée en mémoire seulement)
+let sites = plain;                          // [{id, url, name, off}]  off = retiré du total
+let cryptoKey = null, locked = !!lock, hiddenAt = 0;
 let every = store.get("every", 10);
 let demo = store.get("demo", false);
 let view = "all";                          // "all" ou id d'un site
@@ -195,7 +213,12 @@ function baseOf(u){
   }catch(e){ return ""; }
 }
 const newId = () => Math.random().toString(36).slice(2, 9);
-const save = () => store.set("list", sites);
+function save(){
+  if (!demo) plain = sites;
+  const list = plain.filter(s => !s.demo);
+  if (lock && lock.prf){ if (cryptoKey) encryptList(list).then(e => { store.set("listEnc", e); store.del("list"); }); }
+  else store.set("list", list);
+}
 
 // --- lecture d'un site ----------------------------------------------------
 async function fetchSite(s){
@@ -345,12 +368,15 @@ const ro = new ResizeObserver(drawChart); ro.observe($("chart"));
 // --- boucle de lecture ----------------------------------------------------
 let timer = null, busy = false;
 async function tick(){
-  if (busy || document.hidden) return; busy = true;
+  if (busy || document.hidden || locked) return; busy = true;
   try{ await Promise.all(sites.map(fetchSite)); }finally{ busy = false; }
   render();
 }
 function restart(){ clearInterval(timer); timer = setInterval(tick, every * 1000); tick(); }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden){ hiddenAt = Date.now(); return; }
+  if (lock && !locked && Date.now() - hiddenAt > 60000) lockNow(); else tick();
+});
 
 // --- démo (sites fictifs, rien n'est lu) -----------------------------------
 const DEMO = [{name:"Echallens", pv:180, cap:241, load:140}, {name:"Spaeter Sins", pv:420, cap:2150, load:330}, {name:"Grandson Borné-Nau", pv:95, cap:215, load:70}, {name:"Spaeter IT", pv:150, cap:0, load:60}];
@@ -431,7 +457,7 @@ $("bImport").onclick = () => {
 };
 function startDemo(){ demo = true; store.set("demo", true); sites = DEMO.map((d, i) => ({id:"demo" + i, url:"https://demo/", name:d.name, off:false, demo:true})); view = "all"; tick(); render(); }
 $("bDemo").onclick = startDemo;
-function leaveDemo(){ demo = false; store.set("demo", false); sites = store.get("list", []); editing = null; Object.keys(live).forEach(k => delete live[k]); }
+function leaveDemo(){ demo = false; store.set("demo", false); sites = plain; editing = null; Object.keys(live).forEach(k => delete live[k]); }
 $("bDemoOff").onclick = () => { leaveDemo(); renderList(); $("bDemoOff").classList.add("hide"); tick(); };
 $("bFirst").onclick = () => showManage(true);
 $("bManage").onclick = () => showManage($("vManage").classList.contains("hide"));
@@ -456,8 +482,106 @@ document.querySelector("main").addEventListener("touchend", e => {
 if (!sites.length && !demo && /\/sites\/?$/.test(location.pathname) && location.protocol.startsWith("http")){
   $("iUrl").value = location.origin + location.pathname.replace(/sites\/?$/, "");
 }
+// --- verrou : clé d'accès de l'appareil (Face ID, Touch ID, empreinte, code) -----------------
+// Sans serveur : la clé d'accès sert de serrure locale. Avec l'extension PRF (iOS 18, Android récents), elle donne
+// aussi un secret qui chiffre la liste des liens RMS (AES-GCM) : sans le visage ou l'empreinte, la liste est illisible.
+const b64 = u => btoa(String.fromCharCode(...new Uint8Array(u)));
+const unb64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+async function keyFrom(prfOut){
+  const base = await crypto.subtle.importKey("raw", prfOut, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"HKDF", hash:"SHA-256", salt:new TextEncoder().encode("pms-sites"), info:new Uint8Array()},
+    base, {name:"AES-GCM", length:256}, false, ["encrypt", "decrypt"]);
+}
+async function encryptList(list){
+  const iv = rnd(12);
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, cryptoKey, new TextEncoder().encode(JSON.stringify(list)));
+  return {iv:b64(iv), ct:b64(ct)};
+}
+async function decryptList(){
+  const e = store.get("listEnc", null); if (!e) return [];
+  const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64(e.iv)}, cryptoKey, unb64(e.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function askPasskey(l){
+  const opt = {challenge:rnd(32), allowCredentials:[{type:"public-key", id:unb64(l.id)}], userVerification:"required", timeout:60000};
+  if (l.salt) opt.extensions = {prf:{eval:{first:unb64(l.salt)}}};
+  const c = await navigator.credentials.get({publicKey:opt});
+  const r = c.getClientExtensionResults && c.getClientExtensionResults();
+  return r && r.prf && r.prf.results && r.prf.results.first || null;
+}
+function lockNow(){
+  locked = true; cryptoKey = null; if (lock.prf){ plain = []; sites = demo ? sites : []; Object.keys(live).forEach(k => delete live[k]); }
+  showLock();
+}
+function showLock(){
+  for (const id of ["vMain", "vEmpty", "vManage"]) $(id).classList.add("hide");
+  $("vLock").classList.remove("hide"); $("tabs").innerHTML = ""; $("hsub").textContent = "verrouillée"; $("bManage").classList.add("hide");
+}
+$("bUnlock").onclick = async () => {
+  $("lockOut").textContent = "";
+  try{
+    const out = await askPasskey(lock);
+    if (lock.prf){
+      if (!out) throw new Error("ce téléphone n'a pas rendu le secret de la clé d'accès");
+      cryptoKey = await keyFrom(out); plain = await decryptList(); if (!demo) sites = plain;
+    }
+    locked = false; $("vLock").classList.add("hide"); $("bManage").classList.remove("hide"); render(); tick();
+  }catch(e){
+    $("lockOut").textContent = e.name === "NotAllowedError" ? "Annulé ou refusé. Réessaie." :
+      e.name === "OperationError" ? "La liste n'a pas pu être déchiffrée." : "Échec : " + (e.message || e.name);
+    $("lockReset").classList.remove("hide");
+  }
+};
+$("bLockReset").onclick = () => {
+  const b = $("bLockReset"); if (!b.dataset.sure){ b.dataset.sure = "1"; b.textContent = "Sûr ? La liste sera perdue"; return; }
+  store.del("lock"); store.del("listEnc"); store.del("list"); lock = null; locked = false; plain = []; sites = demo ? sites : [];
+  $("vLock").classList.add("hide"); $("bManage").classList.remove("hide"); render();
+};
+function lockText(){
+  const on = !!lock;
+  $("bLockOn").classList.toggle("hide", on); $("bLockOff").classList.toggle("hide", !on);
+  $("lockState").textContent = !window.PublicKeyCredential ? "Ce navigateur ne connaît pas les clés d'accès : verrou pas possible ici." :
+    !on ? "Demande Face ID (ou l'empreinte) à l'ouverture et après une minute en arrière-plan." :
+    lock.prf ? "Actif. Ta liste de sites est chiffrée dans le téléphone : seul ton visage ou ton empreinte l'ouvre." :
+    "Actif, en verrou d'écran seulement : ce téléphone ne permet pas de chiffrer la liste.";
+}
+$("bLockOn").onclick = async () => {
+  const msg = $("lockMsg"); msg.textContent = "";
+  try{
+    const salt = rnd(32);
+    const c = await navigator.credentials.create({publicKey:{
+      rp:{name:"PMS Sites"}, user:{id:rnd(16), name:"PMS Sites", displayName:"PMS Sites"}, challenge:rnd(32),
+      pubKeyCredParams:[{type:"public-key", alg:-7}, {type:"public-key", alg:-257}],
+      authenticatorSelection:{authenticatorAttachment:"platform", userVerification:"required", residentKey:"preferred"},
+      timeout:60000, extensions:{prf:{eval:{first:salt}}}}});
+    const l = {id:b64(c.rawId), salt:b64(salt), prf:false};
+    const r = c.getClientExtensionResults ? c.getClientExtensionResults() : {};
+    let out = r.prf && r.prf.results && r.prf.results.first || null;
+    if (!out && r.prf && r.prf.enabled !== false){ msg.textContent = "Encore une fois pour confirmer…"; out = await askPasskey(l); }
+    if (out){ l.prf = true; cryptoKey = await keyFrom(out); }
+    else l.salt = null;
+    lock = l; store.set("lock", lock); save();
+    if (l.prf){ store.set("listEnc", await encryptList(plain.filter(s => !s.demo))); store.del("list"); }
+    msg.textContent = l.prf ? "Verrou activé, liste chiffrée." : "Verrou activé (sans chiffrement sur ce téléphone).";
+  }catch(e){ msg.textContent = e.name === "NotAllowedError" ? "Annulé." : "Échec : " + (e.message || e.name); }
+  lockText();
+};
+$("bLockOff").onclick = async () => {
+  const msg = $("lockMsg");
+  try{
+    await askPasskey(lock);   // il faut le visage pour retirer le verrou
+    store.set("list", plain.filter(s => !s.demo)); store.del("listEnc"); store.del("lock"); lock = null; cryptoKey = null;
+    msg.textContent = "Verrou désactivé. La clé d'accès « PMS Sites » peut être supprimée dans les réglages des mots de passe.";
+  }catch(e){ msg.textContent = "Annulé."; }
+  lockText();
+};
+const oldShow = showManage;
+showManage = on => { oldShow(on); if (on) lockText(); };
+
 if (demo) sites = DEMO.map((d, i) => ({id:"demo" + i, url:"https://demo/", name:d.name, off:false, demo:true}));
-render(); restart();
+if (locked) showLock(); else render();
+restart();
 }
 </script>
 </body>

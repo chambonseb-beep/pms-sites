@@ -1,0 +1,9 @@
+{
+ "format": 1,
+ "version": "1.58",
+ "fichier": "ems-1.58.bin",
+ "taille": 343255,
+ "sha256": "2f190b7dc598fd9d398e31d4fa0c5838c623653cf3d770804a01c90e3bcb1a0f",
+ "publie": "2026-12-05T13:11:02+00:00",
+ "sig": "562f61ea6cdda82657633879aedb39cd33937f687bff02984a5dee8e355c40af"
+}

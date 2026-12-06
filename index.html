@@ -81,6 +81,7 @@ textarea{min-height:90px}
 .sites li button{min-height:40px;padding:0 10px}
 .empty{text-align:center;padding:30px 10px}
 .hide{display:none!important}
+.majpw{padding:6px 0;border-bottom:1px solid var(--line)}.majpw b{display:block;font-size:14px;margin-bottom:4px}.majpw .row{gap:8px}.majpw input{flex:1}
 .majl{list-style:none;margin:0;padding:0}.majl li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}.majl li:last-child{border:0}.majl .ok{color:var(--green)}.majl .ko{color:#B3261E}
 .stamp{font-size:12px;color:var(--mute);text-align:right;margin-top:-4px}
 @media(max-width:420px){th.opt,td.opt{display:none}}
@@ -117,9 +118,10 @@ textarea{min-height:90px}
     <div class="card hide" id="cMaj"><!-- 1.58 : mise à jour de tous les sites en un clic -->
       <h2>Mise à jour disponible</h2>
       <ul class="majl" id="majList"></ul>
-      <div id="majAsk" class="hide">
-        <label for="majPw" class="note">Mot de passe des EMS (pas gardé par l'app)</label>
-        <input type="password" id="majPw" autocomplete="current-password">
+      <div id="majAsk" class="hide"><!-- 1.61 : un mot de passe par site (interface et Installation) -->
+        <p class="note">Mots de passe de chaque site : interface (identifiant ems) et Installation.</p>
+        <div id="majPws"></div>
+        <label class="note hide" id="majKeepL"><input type="checkbox" id="majKeep"> Les retenir dans la liste chiffrée (Face ID)</label>
       </div>
       <div class="row" style="margin-top:10px"><button class="primary" id="bMaj"></button><button class="hide" id="bMajNo">Annuler</button></div>
       <p class="note">Chaque EMS vérifie la version publiée, attend la fin d'un état délicat (cabinets, FCR / aFRR, alerte) et revient tout seul à l'ancienne version si la nouvelle ne repart pas.</p>
@@ -227,11 +229,15 @@ function baseOf(u){
   }catch(e){ return ""; }
 }
 const newId = () => Math.random().toString(36).slice(2, 9);
+// 1.61 : les mots de passe d'un site (pw, adm) ne sont gardés que dans la liste CHIFFRÉE (verrou avec PRF) ;
+// jamais dans une liste en clair, ni dans la liste copiée.
+const noPw = l => l.map(s => { const c = Object.assign({}, s); delete c.pw; delete c.adm; return c; });
+const canKeepPw = () => !!(lock && lock.prf && cryptoKey);
 function save(){
   if (!demo) plain = sites;
   const list = plain.filter(s => !s.demo);
   if (lock && lock.prf){ if (cryptoKey) encryptList(list).then(e => { store.set("listEnc", e); store.del("list"); }); }
-  else store.set("list", list);
+  else store.set("list", noPw(list));
 }
 
 // --- lecture d'un site ----------------------------------------------------
@@ -333,30 +339,62 @@ function renderMaj(){
   $("bMaj").textContent = majBusy ? "Mise à jour en cours…" : asking ? "Confirmer la mise à jour" : todo.length > 1 ? "Mettre à jour les " + todo.length + " sites" : "Mettre à jour";
   $("bMajNo").classList.toggle("hide", !asking || majBusy);
 }
-async function majOne(s, pw){
+async function majOne(s, pw, admPw){
   if (demo) { await new Promise(r => setTimeout(r, 700)); s.majDone = true; return {k: "ok", t: "lancée (démo)"}; }
   const b = "Basic " + btoa(String.fromCharCode(...new TextEncoder().encode("ems:" + pw)));
-  const adm = btoa(String.fromCharCode(...new TextEncoder().encode(pw)));
+  const adm = btoa(String.fromCharCode(...new TextEncoder().encode(admPw)));
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 150000);
   try{
     const r = await fetch(s.url + "api/maj", {method: "POST", signal: ctl.signal, cache: "no-store", credentials: "omit",
       headers: {"Content-Type": "application/json", "Authorization": b, "X-PMS-Admin": adm}, body: JSON.stringify({action: "install"})});
     let j = {}; try { j = await r.json(); } catch(e) {}
-    if (r.status === 401 || r.status === 403) return {k: "ko", t: "mot de passe refusé"};
+    if (r.status === 401) return {k: "ko", t: "mot de passe de l'interface refusé"};
+    if (r.status === 403) return {k: "ko", t: "mot de passe Installation refusé"};
+    if (r.status === 429) return {k: "ko", t: j.error || "trop d'essais de mot de passe : réessayer plus tard"};
     if (!r.ok) return {k: "ko", t: j.error || ("réponse " + r.status)};
     return {k: "ok", t: "lancée, l'EMS redémarre"};
   }catch(e){
     return {k: "ko", t: e.name === "AbortError" ? "pas de réponse" : "injoignable (lien RMS ?)"};
   }finally{ clearTimeout(t); }
 }
-async function majGo(){
-  if ($("majAsk").classList.contains("hide")) { $("majAsk").classList.remove("hide"); renderMaj(); $("majPw").focus(); return; }
-  const pw = $("majPw").value; if (!pw && !demo) { $("majPw").focus(); return; }
-  const todo = majSites(); majBusy = true; renderMaj();
-  for (const s of todo){ majRes[s.id] = {k: "", t: "envoi…"}; renderMaj(); majRes[s.id] = await majOne(s, pw); renderMaj(); }
-  $("majPw").value = ""; $("majAsk").classList.add("hide"); majBusy = false; renderMaj();
+function majFields(todo){
+  const box = $("majPws"); box.innerHTML = "";
+  for (const s of todo){
+    const d = document.createElement("div"); d.className = "majpw";
+    const t = document.createElement("b"); t.textContent = label(s); d.appendChild(t);
+    const r = document.createElement("div"); r.className = "row";
+    for (const [f, ph] of [["pw", "Interface"], ["adm", "Installation"]]){
+      const i = document.createElement("input"); i.type = "password"; i.placeholder = ph; i.autocomplete = "current-password";
+      i.dataset.id = s.id; i.dataset.f = f; i.value = s[f] || "";
+      i.addEventListener("keydown", e => { if (e.key === "Enter") majGo(); });
+      r.appendChild(i);
+    }
+    d.appendChild(r); box.appendChild(d);
+  }
+  $("majKeepL").classList.toggle("hide", !canKeepPw());
+  $("majKeep").checked = canKeepPw() && todo.some(s => s.pw || s.adm);
 }
-function majNo(){ $("majPw").value = ""; $("majAsk").classList.add("hide"); renderMaj(); }
+function majClear(){ $("majPws").innerHTML = ""; $("majAsk").classList.add("hide"); }
+async function majGo(){
+  if ($("majAsk").classList.contains("hide")) {
+    if (demo) { /* démo : pas de mot de passe */ } else { majFields(majSites()); $("majAsk").classList.remove("hide"); renderMaj();
+      const e = [...$("majPws").querySelectorAll("input")].find(i => !i.value); (e || $("bMaj")).focus(); return; }
+  }
+  const todo = majSites(), pws = {};
+  for (const i of $("majPws").querySelectorAll("input")) (pws[i.dataset.id] = pws[i.dataset.id] || {})[i.dataset.f] = i.value;
+  if (!demo) for (const s of todo){
+    const p = pws[s.id] || {};
+    if (!p.pw || !p.adm){ const i = $("majPws").querySelector('input[data-id="' + s.id + '"][data-f="' + (p.pw ? "adm" : "pw") + '"]'); if (i) i.focus(); return; }
+  }
+  const keep = canKeepPw() && $("majKeep").checked;
+  majBusy = true; renderMaj();
+  for (const s of todo){ const p = pws[s.id] || {}; majRes[s.id] = {k: "", t: "envoi…"}; renderMaj(); majRes[s.id] = await majOne(s, p.pw, p.adm);
+    if (!demo){ if (keep && majRes[s.id].k === "ok"){ s.pw = p.pw; s.adm = p.adm; } else if (!keep){ delete s.pw; delete s.adm; } }
+    renderMaj(); }
+  if (!demo) save();
+  majClear(); majBusy = false; renderMaj();
+}
+function majNo(){ majClear(); renderMaj(); }
 
 function render(){
   if (!$("vManage").classList.contains("hide")) { renderTabs(); return; }
@@ -542,7 +580,6 @@ $("bImport").onclick = () => {
 function startDemo(){ demo = true; store.set("demo", true); sites = DEMO.map((d, i) => ({id:"demo" + i, url:"https://demo/", name:d.name, off:false, demo:true})); view = "all"; tick(); render(); }
 $("bDemo").onclick = startDemo;
 $("bMaj").onclick = majGo; $("bMajNo").onclick = majNo;
-$("majPw").addEventListener("keydown", e => { if (e.key === "Enter") majGo(); });
 function leaveDemo(){ demo = false; store.set("demo", false); sites = plain; editing = null; Object.keys(live).forEach(k => delete live[k]); }
 $("bDemoOff").onclick = () => { leaveDemo(); renderList(); $("bDemoOff").classList.add("hide"); tick(); };
 $("bFirst").onclick = () => showManage(true);
@@ -597,6 +634,7 @@ async function askPasskey(l){
   return r && r.prf && r.prf.results && r.prf.results.first || null;
 }
 function lockNow(){
+  majClear();  // 1.61 : mots de passe saisis effacés au verrouillage
   locked = true; cryptoKey = null; if (lock.prf){ plain = []; sites = demo ? sites : []; Object.keys(live).forEach(k => delete live[k]); }
   showLock();
 }
@@ -657,7 +695,7 @@ $("bLockOff").onclick = async () => {
   const msg = $("lockMsg");
   try{
     await askPasskey(lock);   // il faut le visage pour retirer le verrou
-    store.set("list", plain.filter(s => !s.demo)); store.del("listEnc"); store.del("lock"); lock = null; cryptoKey = null;
+    store.set("list", noPw(plain.filter(s => !s.demo))); store.del("listEnc"); store.del("lock"); lock = null; cryptoKey = null;
     msg.textContent = "Verrou désactivé. La clé d'accès « PMS Sites » peut être supprimée dans les réglages des mots de passe.";
   }catch(e){ msg.textContent = "Annulé."; }
   lockText();

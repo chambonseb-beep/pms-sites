@@ -1,9 +1,9 @@
 {
  "format": 1,
- "version": "1.60",
- "fichier": "ems-1.60.bin",
- "taille": 347648,
- "sha256": "030853dd28cbb1c3137ed6944e298b1ad773df9d8f337aa00309253ec9a33f5a",
- "publie": "2026-12-05T20:06:54+00:00",
- "sig": "c646b53d6b5c04a79691ae4be18a244f01f5441ddae40fa099889c715a8c0b62"
+ "version": "1.61",
+ "fichier": "ems-1.61.bin",
+ "taille": 357222,
+ "sha256": "a66593d8749c9c6a5a73935659cf1c026820205e1d23ed39f5d31676c2dc7314",
+ "publie": "2026-12-06T09:14:42+00:00",
+ "sig": "1a8604cdb432381463c94d6f652ff8849434b507e83c50a7982ff39567e68c71"
 }

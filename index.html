@@ -89,6 +89,8 @@ textarea{min-height:90px}
 .fig.bars{height:190px}
 .revset{margin-top:10px}.revset summary{cursor:pointer;color:var(--green);font-size:15px;min-height:40px;display:flex;align-items:center}
 .revset table td input{width:64px;height:38px;font:inherit;font-size:15px;text-align:right;border:1px solid var(--line);border-radius:8px;padding:0 6px;margin:0}
+.revset td small.src{display:block;font-size:12px;color:var(--mute)}.revset td.na{color:var(--mute)}
+.revwrap{overflow-x:auto}.revset th,.revset td{padding:8px 3px}.revset th{white-space:normal;line-height:1.2}.revset table td input{width:54px;padding:0 4px}
 .revset .fees{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:14px;color:var(--mute);align-items:center}
 .revset .fees input{width:60px;height:38px;font:inherit;text-align:right;border:1px solid var(--line);border-radius:8px;padding:0 6px}
 .revtip{font-size:13px;color:var(--mute);min-height:20px;margin-top:4px;font-variant-numeric:tabular-nums}
@@ -155,10 +157,10 @@ textarea{min-height:90px}
       <div class="revtip" id="revTip">Touche une barre pour le détail du jour.</div>
       <div class="legend"><span style="--c:var(--fcr)">FCR</span><span style="--c:#8DB6DA">aFRR capacité</span><span style="--c:var(--afrr)">aFRR énergie</span></div>
       <p class="note warn" id="revWarn"></p>
-      <details class="revset" id="revSet"><summary>Régler les MW engagés par site</summary>
-        <table><thead><tr><th>Site</th><th>FCR</th><th>aFRR +</th><th>aFRR −</th></tr></thead><tbody id="revTb"></tbody></table>
+      <details class="revset" id="revSet"><summary>MW engagés et seuil aFRR par site</summary>
+        <div class="revwrap"><table><thead><tr><th>Site</th><th>FCR<br>MW</th><th>aFRR +<br>MW</th><th>aFRR −<br>MW</th><th>Seuil<br>kW</th></tr></thead><tbody id="revTb"></tbody></table></div>
         <div class="fees"><label>Frais FCR <input type="number" id="feeF" min="0" max="100" step="1" inputmode="decimal"> %</label><label>Frais aFRR <input type="number" id="feeA" min="0" max="100" step="1" inputmode="decimal"> %</label></div>
-        <p class="note">MW engagés sur le marché (FCR symétrique ; aFRR + = décharge, aFRR − = charge). Gardé dans ce téléphone.</p>
+        <p class="note">Sites avec ECGrid (EMS 1.66 ou plus) : MW lus sur l'ECGrid, rien à saisir. Sites sans ECGrid : MW engagés à saisir, et seuil d'activation aFRR : la puissance de la batterie au-delà du seuil, en décharge (aFRR +) ou en charge (aFRR −), compte comme activation. Gardé dans ce téléphone.</p>
       </details>
       <p class="note" id="revNote"></p>
     </div>
@@ -534,11 +536,39 @@ const fees = () => {
   const dF = market && market.defauts ? market.defauts.fraisFcr : 0, dA = market && market.defauts ? market.defauts.fraisAfrr : 15;
   return {f: 1 - (revCfg.fF == null ? dF : revCfg.fF) / 100, a: 1 - (revCfg.fA == null ? dA : revCfg.fA) / 100};
 };
-const mwOf = s => revCfg.mw[s.id] || (s.demo ? ({demo0:{fcr:0.2, up:0.15, dn:0.15}, demo2:{fcr:0.1, up:0, dn:0}})[s.id] || {} : {});
+const mwSaisi = s => revCfg.mw[s.id] || (s.demo ? ({demo2:{fcr:0.1, up:0, dn:0}, demo1:{up:0.2, dn:0.2}})[s.id] || {} : {});
+/* 1.66 (Seb : « récupère les puissances engagées depuis l'ECGrid, pas que je les rentre manuellement ») : MW lus sur
+   l'ECGrid du site (EMS 1.66 : svc_now). Pour les jours sans historique : moyenne des jours enregistrés, sinon la
+   réservation du moment. Sans ECGrid : MW saisis ici, et seuil d'activation aFRR. */
+function ecgridOf(s){
+  const L = live[s.id], st = L && L.data && L.data.status;
+  if (s.demo && s.id === "demo0") return {fcr:0.2, up:0.15, dn:0.15, now:true};
+  const days = L && L.svc ? Object.values(L.svc).filter(v => v.src === "ecgrid" && Array.isArray(v.b)) : [];
+  if (days.length){ const a = [0, 0, 0]; let n = 0;
+    for (const v of days) for (const x of v.b) if (x){ a[0] += x[0] || 0; a[1] += x[1] || 0; a[2] += x[2] || 0; n++; }
+    if (n) return {fcr: a[0] / n / 1000, up: a[1] / n / 1000, dn: a[2] / n / 1000, now:false}; }
+  const v = st && st.svc_now;
+  if (v) return {fcr: (v.fcr_kw || 0) / 1000, up: (v.afrr_up_kw || 0) / 1000, dn: (v.afrr_down_kw || 0) / 1000, now:true};
+  return null;
+}
+const mwOf = s => ecgridOf(s) || mwSaisi(s);
+// seuil d'activation aFRR (kW) d'un site sans ECGrid : réglé dans l'app, sinon celui de l'EMS (aFRR manuelle), sinon 170
+const seuilOf = s => { const v = (revCfg.seuil || {})[s.id]; if (v != null) return v;
+  const st = live[s.id] && live[s.id].data && live[s.id].data.status; return st && st.afrr_threshold_kw != null ? st.afrr_threshold_kw : 170; };
+// énergie (kWh) des tranches de puissance au-dessus du seuil : [[tranche, kWh], …], tranche n = n × bin kW
+const auDessus = (h, bin, thr) => (h || []).reduce((a, x) => a + (x[0] * bin >= thr ? x[1] : 0), 0);
 // revenu d'un site pour un jour : {fcr, cap, ene, real}
 function revDay(s, d, m, k){
   const mw = mwOf(s), real = live[s.id] && live[s.id].svc && live[s.id].svc[d];
-  if (real && Array.isArray(real.b)){
+  const reserved = real && Array.isArray(real.b) && real.b.some(x => x && (x[0] || x[1] || x[2]));
+  if (real && !reserved && (real.hd || real.hc)){
+    // site sans ECGrid (1.66) : capacités saisies, énergie = batterie au-dessus du seuil (décharge UP, charge DOWN)
+    const bin = real.bin_kw || 10, thr = seuilOf(s), eur = (market.offreEurMWh || 500) * (m.fx || 0.93) / 1000;
+    const ene = (mw.up ? auDessus(real.hd, bin, thr) : 0) + (mw.dn ? auDessus(real.hc, bin, thr) : 0);
+    return {fcr: (mw.fcr || 0) * (m.fcr || 0) * k.f, cap: ((mw.up || 0) * (m.capUp || 0) + (mw.dn || 0) * (m.capDn || 0)) * k.a,
+      ene: ene * eur * k.a, real: true};
+  }
+  if (reserved){
     // b : 6 blocs [FCR kW, aFRR+ kW, aFRR− kW] réservés en moyenne ; eu / ed : kWh aFRR délivrés (+ décharge, − charge)
     let fcr = 0, up = 0, dn = 0;
     real.b.forEach((x, i) => { if (!x) return; fcr += (x[0] || 0) / 1000 * (m.fcrB ? m.fcrB[i] || 0 : (m.fcr || 0) / 6);
@@ -569,7 +599,7 @@ function renderRev(){
     .map(x => '<div class="kpi ' + x[0] + '"><span>' + x[1] + "</span><b>" + x[2] + "</b><i>" + x[3] + "</i></div>").join("");
   const nReal = revRows.reduce((a, r) => a + r.real, 0);
   $("revSub").textContent = nReal ? "(réel pour " + nReal + " jour·site, estimation ailleurs)" : "(estimation)";
-  $("revWarn").textContent = any ? "" : "Règle les MW engagés par site ci-dessous : sans eux, rien n'est compté.";
+  $("revWarn").textContent = any ? "" : "Aucun MW engagé : sites sans ECGrid à régler ci-dessous (ceux avec ECGrid en EMS 1.66 se remplissent seuls).";
   const gaps = revRows.filter(r => !r.eneKnown).map(r => r.d.slice(8, 10) + "." + r.d.slice(5, 7));
   $("revNote").innerHTML = "Revenu de marché d'une batterie de 1 MW (dashboards FCR et aFRR Suisse) × MW engagés, après frais agrégateur. " +
     "aFRR énergie : offres à ±" + (market.offreEurMWh || 500) + " €/MWh payées au prix offert, énergie activée à la seconde. " +
@@ -579,9 +609,13 @@ function renderRev(){
 }
 function renderRevSet(list){
   const tb = $("revTb"); if (tb.contains(document.activeElement)) return;
-  tb.innerHTML = list.map(s => { const m = mwOf(s);
-    const f = (key, v) => '<td><input type="number" min="0" step="0.01" inputmode="decimal" data-s="' + s.id + '" data-k="' + key + '" value="' + (v || "") + '" placeholder="0" aria-label="' + key + " MW " + esc(label(s)) + '"></td>';
-    return "<tr><td>" + esc(label(s)) + "</td>" + f("fcr", m.fcr) + f("up", m.up) + f("dn", m.dn) + "</tr>"; }).join("");
+  const mwTxt = v => (Math.round((v || 0) * 1000) / 1000).toString().replace(".", ",");
+  tb.innerHTML = list.map(s => { const e = ecgridOf(s), m = mwSaisi(s);
+    if (e) return "<tr><td>" + esc(label(s)) + '<small class="src">ECGrid' + (e.now ? ", en ce moment" : ", moyenne enregistrée") + "</small></td><td>" +
+      mwTxt(e.fcr) + "</td><td>" + mwTxt(e.up) + "</td><td>" + mwTxt(e.dn) + '</td><td class="na">–</td></tr>';
+    const f = (key, v, step, what) => '<td><input type="number" min="0" step="' + step + '" inputmode="decimal" data-s="' + s.id + '" data-k="' + key + '" value="' + (v ?? "") + '" placeholder="0" aria-label="' + what + " " + esc(label(s)) + '"></td>';
+    return "<tr><td>" + esc(label(s)) + '<small class="src">sans ECGrid : à saisir</small></td>' + f("fcr", m.fcr, "0.01", "FCR MW") + f("up", m.up, "0.01", "aFRR + MW") +
+      f("dn", m.dn, "0.01", "aFRR − MW") + f("seuil", seuilOf(s), "1", "Seuil aFRR kW") + "</tr>"; }).join("");
   const k = market && market.defauts || {};
   if (document.activeElement !== $("feeF")) $("feeF").value = revCfg.fF == null ? (k.fraisFcr ?? 0) : revCfg.fF;
   if (document.activeElement !== $("feeA")) $("feeA").value = revCfg.fA == null ? (k.fraisAfrr ?? 15) : revCfg.fA;
@@ -606,7 +640,8 @@ $("revChart").addEventListener("click", ev => { const t = ev.target.closest("rec
     ", aFRR capacité " + chf(r.cap) + ", énergie " + (r.eneKnown ? chf(r.ene) : "inconnue") + ")" + (r.real ? " · réel" : ""); });
 document.querySelector("#cRev .seg").addEventListener("click", ev => { const b = ev.target.closest("button[data-n]"); if (!b) return; revCfg.n = +b.dataset.n; saveRev(); renderRev(); });
 $("revTb").addEventListener("change", ev => { const i = ev.target.closest("input[data-s]"); if (!i) return; const v = Math.max(0, parseFloat(String(i.value).replace(",", ".")) || 0);
-  const m = revCfg.mw[i.dataset.s] = Object.assign({}, mwOf(sites.find(x => x.id === i.dataset.s) || {}), revCfg.mw[i.dataset.s]); m[i.dataset.k] = v; saveRev(); renderRev(); });
+  if (i.dataset.k === "seuil"){ (revCfg.seuil = revCfg.seuil || {})[i.dataset.s] = v; saveRev(); renderRev(); return; }
+  const m = revCfg.mw[i.dataset.s] = Object.assign({}, mwSaisi(sites.find(x => x.id === i.dataset.s) || {}), revCfg.mw[i.dataset.s]); m[i.dataset.k] = v; saveRev(); renderRev(); });
 for (const [id, key] of [["feeF", "fF"], ["feeA", "fA"]]) $(id).addEventListener("change", () => { const v = parseFloat($(id).value); revCfg[key] = isFinite(v) ? Math.max(0, Math.min(100, v)) : null; saveRev(); renderRev(); });
 new ResizeObserver(drawRev).observe($("revChart"));
 // pour les essais automatiques seulement

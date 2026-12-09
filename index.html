@@ -84,6 +84,14 @@ textarea{min-height:90px}
 .majpw{padding:6px 0;border-bottom:1px solid var(--line)}.majpw b{display:block;font-size:14px;margin-bottom:4px}.majpw .row{gap:8px}.majpw input{flex:1}
 .majl{list-style:none;margin:0;padding:0}.majl li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}.majl li:last-child{border:0}.majl .ok{color:var(--green)}.majl .ko{color:#B3261E}
 .stamp{font-size:12px;color:var(--mute);text-align:right;margin-top:-4px}
+.rev .seg{display:flex;gap:6px;margin-bottom:10px}.rev .seg button{min-height:36px;font-size:14px}.rev .seg button[aria-pressed=true]{background:var(--green);color:#fff;border-color:var(--green)}
+.kpi.fcr b{color:var(--fcr)}.kpi.afrr b{color:var(--afrr)}
+.fig.bars{height:190px}
+.revset{margin-top:10px}.revset summary{cursor:pointer;color:var(--green);font-size:15px;min-height:40px;display:flex;align-items:center}
+.revset table td input{width:64px;height:38px;font:inherit;font-size:15px;text-align:right;border:1px solid var(--line);border-radius:8px;padding:0 6px;margin:0}
+.revset .fees{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:14px;color:var(--mute);align-items:center}
+.revset .fees input{width:60px;height:38px;font:inherit;text-align:right;border:1px solid var(--line);border-radius:8px;padding:0 6px}
+.revtip{font-size:13px;color:var(--mute);min-height:20px;margin-top:4px;font-variant-numeric:tabular-nums}
 @media(max-width:420px){th.opt,td.opt{display:none}}
 @media(prefers-reduced-motion:no-preference){.soc .bar div{transition:width .6s}}
 </style>
@@ -138,6 +146,21 @@ textarea{min-height:90px}
       <div class="fig"><svg id="chart" role="img" aria-label="Courbe du jour"></svg></div>
       <div class="legend" id="legend"></div>
       <div class="energy" id="energy"></div>
+    </div>
+    <div class="card rev" id="cRev"><!-- 1.65 : revenus FCR / aFRR par jour (estimation d'après les dashboards de marché) -->
+      <h2>Revenus FCR et aFRR <span style="font-weight:400" id="revSub">(estimation)</span></h2>
+      <div class="seg" role="group" aria-label="Période"><button type="button" data-n="30">30 jours</button><button type="button" data-n="60">60 jours</button></div>
+      <div class="kpis" id="revKpis"></div>
+      <div class="fig bars"><svg id="revChart" role="img" aria-label="Revenus par jour"></svg></div>
+      <div class="revtip" id="revTip">Touche une barre pour le détail du jour.</div>
+      <div class="legend"><span style="--c:var(--fcr)">FCR</span><span style="--c:#8DB6DA">aFRR capacité</span><span style="--c:var(--afrr)">aFRR énergie</span></div>
+      <p class="note warn" id="revWarn"></p>
+      <details class="revset" id="revSet"><summary>Régler les MW engagés par site</summary>
+        <table><thead><tr><th>Site</th><th>FCR</th><th>aFRR +</th><th>aFRR −</th></tr></thead><tbody id="revTb"></tbody></table>
+        <div class="fees"><label>Frais FCR <input type="number" id="feeF" min="0" max="100" step="1" inputmode="decimal"> %</label><label>Frais aFRR <input type="number" id="feeA" min="0" max="100" step="1" inputmode="decimal"> %</label></div>
+        <p class="note">MW engagés sur le marché (FCR symétrique ; aFRR + = décharge, aFRR − = charge). Gardé dans ce téléphone.</p>
+      </details>
+      <p class="note" id="revNote"></p>
     </div>
     <div class="card" id="cTable">
       <h2>Sites agrégés <span style="font-weight:400">(décoche pour retirer un site du total)</span></h2>
@@ -435,7 +458,7 @@ function render(){
   }).join("");
   $("cOpen").classList.toggle("hide", !one || demo);
   if (one) $("aOpen").href = one.url;
-  rows = dayOf(list); drawChart();
+  rows = dayOf(list); drawChart(); renderRev();
   const e = {pv:0, load:0, imp:0, exp:0, dis:0, chg:0};
   for (const r of rows){ if (r[1] != null) e.pv += r[1] / 60; if (r[2] != null) e.load += r[2] / 60;
     if (r[3] != null) { if (r[3] > 0) e.imp += r[3] / 60; else e.exp -= r[3] / 60; }
@@ -485,11 +508,115 @@ function drawChart(){
 }
 const ro = new ResizeObserver(drawChart); ro.observe($("chart"));
 
+// --- revenus FCR / aFRR (1.65) ---------------------------------------------
+/* Demande de Seb (09.12.2026) : revenus FCR et aFRR par jour sur les 2 derniers mois, d'après ses dashboards
+   « FCR Suisse 1 MW » et « aFRR Suisse 1 MW » (marché, batterie théorique de 1 MW). Estimation = MW engagés du site
+   × revenu du jour pour 1 MW. Quand un site (EMS 1.65 ou plus) a enregistré sa réservation réelle par bloc de 4 h et
+   l'énergie aFRR délivrée, ce jour-là est calculé sur le réel. */
+const REV_URL = /github\.io$/.test(location.hostname) || location.protocol === "file:" ? "marche/revenus.json"
+  : "https://chambonseb-beep.github.io/pms-sites/marche/revenus.json";
+let market = null, marketAt = 0;
+const revCfg = Object.assign({n:60, fF:null, fA:null, mw:{}}, store.get("revenus", {}));
+const saveRev = () => store.set("revenus", revCfg);
+async function loadMarket(){
+  if (market && Date.now() - marketAt < 6 * 3600e3) return;
+  try{ const r = await fetch(REV_URL, {cache:"no-cache", credentials:"omit"}); if (r.ok){ market = await r.json(); marketAt = Date.now(); renderRev(); } }catch(e){}
+}
+// données réelles d'un site (EMS 1.65) : lues au plus une fois par heure
+async function fetchSvc(s){
+  const L = live[s.id]; if (!L || !L.ok || demo) return;
+  if (L.svcAt && Date.now() - L.svcAt < 3600e3) return;
+  const st = L.data && L.data.status; if (!st || !st.services_hist) return;   // EMS sans historique des services
+  L.svcAt = Date.now();
+  try{ const r = await fetch(s.url + "api/public?svc=1", {cache:"no-store", credentials:"omit"}); if (r.ok){ const d = await r.json(); if (d && d.services_days) L.svc = d.services_days; } }catch(e){}
+}
+const fees = () => {
+  const dF = market && market.defauts ? market.defauts.fraisFcr : 0, dA = market && market.defauts ? market.defauts.fraisAfrr : 15;
+  return {f: 1 - (revCfg.fF == null ? dF : revCfg.fF) / 100, a: 1 - (revCfg.fA == null ? dA : revCfg.fA) / 100};
+};
+const mwOf = s => revCfg.mw[s.id] || (s.demo ? ({demo0:{fcr:0.2, up:0.15, dn:0.15}, demo2:{fcr:0.1, up:0, dn:0}})[s.id] || {} : {});
+// revenu d'un site pour un jour : {fcr, cap, ene, real}
+function revDay(s, d, m, k){
+  const mw = mwOf(s), real = live[s.id] && live[s.id].svc && live[s.id].svc[d];
+  if (real && Array.isArray(real.b)){
+    // b : 6 blocs [FCR kW, aFRR+ kW, aFRR− kW] réservés en moyenne ; eu / ed : kWh aFRR délivrés (+ décharge, − charge)
+    let fcr = 0, up = 0, dn = 0;
+    real.b.forEach((x, i) => { if (!x) return; fcr += (x[0] || 0) / 1000 * (m.fcrB ? m.fcrB[i] || 0 : (m.fcr || 0) / 6);
+      up += (x[1] || 0) / 1000 * (m.capUp || 0) / 6; dn += (x[2] || 0) / 1000 * (m.capDn || 0) / 6; });
+    const eur = (market.offreEurMWh || 500) * (m.fx || 0.93) / 1000;
+    return {fcr: fcr * k.f, cap: (up + dn) * k.a, ene: ((real.eu || 0) + (real.ed || 0)) * eur * k.a, real: true};
+  }
+  return {fcr: (mw.fcr || 0) * (m.fcr || 0) * k.f, cap: ((mw.up || 0) * (m.capUp || 0) + (mw.dn || 0) * (m.capDn || 0)) * k.a,
+    ene: m.eneUp == null ? null : ((mw.up || 0) * m.eneUp + (mw.dn || 0) * (m.eneDn || 0)) * k.a, real: false};
+}
+let revRows = [];
+const chf = v => v == null ? "–" : (Math.abs(v) >= 10000 ? (v / 1000).toFixed(1).replace(".", ",") + " k" : Math.round(v).toLocaleString("fr-CH")) + " CHF";
+function renderRev(){
+  const card = $("cRev"); if (!card) return;
+  const list = sel();
+  document.querySelectorAll("#cRev .seg button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.n === revCfg.n)));
+  if (!market){ $("revKpis").innerHTML = ""; $("revChart").innerHTML = ""; $("revNote").textContent = "Lecture des prix de marché…"; return; }
+  const k = fees(), days = Object.keys(market.jours).sort();
+  const today = new Date().toISOString().slice(0, 10);
+  const past = days.filter(d => d <= today).slice(-revCfg.n);
+  revRows = past.map(d => { const m = market.jours[d], o = {d, fcr:0, cap:0, ene:0, eneKnown:true, real:0};
+    for (const s of list){ const r = revDay(s, d, m, k); o.fcr += r.fcr; o.cap += r.cap; if (r.ene == null) o.eneKnown = false; else o.ene += r.ene; if (r.real) o.real++; }
+    return o; });
+  const tot = revRows.reduce((a, r) => ({fcr: a.fcr + r.fcr, cap: a.cap + r.cap, ene: a.ene + r.ene}), {fcr:0, cap:0, ene:0});
+  const any = list.some(s => { const m = mwOf(s); return m.fcr || m.up || m.dn || (live[s.id] && live[s.id].svc); });
+  $("revKpis").innerHTML = [["", "Total", chf(tot.fcr + tot.cap + tot.ene), past.length + " jours"], ["fcr", "FCR", chf(tot.fcr), "capacité"],
+    ["afrr", "aFRR capacité", chf(tot.cap), "+ et −"], ["afrr", "aFRR énergie", chf(tot.ene), "activations"]]
+    .map(x => '<div class="kpi ' + x[0] + '"><span>' + x[1] + "</span><b>" + x[2] + "</b><i>" + x[3] + "</i></div>").join("");
+  const nReal = revRows.reduce((a, r) => a + r.real, 0);
+  $("revSub").textContent = nReal ? "(réel pour " + nReal + " jour·site, estimation ailleurs)" : "(estimation)";
+  $("revWarn").textContent = any ? "" : "Règle les MW engagés par site ci-dessous : sans eux, rien n'est compté.";
+  const gaps = revRows.filter(r => !r.eneKnown).map(r => r.d.slice(8, 10) + "." + r.d.slice(5, 7));
+  $("revNote").innerHTML = "Revenu de marché d'une batterie de 1 MW (dashboards FCR et aFRR Suisse) × MW engagés, après frais agrégateur. " +
+    "aFRR énergie : offres à ±" + (market.offreEurMWh || 500) + " €/MWh payées au prix offert, énergie activée à la seconde. " +
+    "Le réel dépend des batteries (disponibilité, SOC, adjudication) : il sera un peu différent." +
+    (gaps.length ? " Énergie aFRR inconnue le " + gaps.join(", ") + " (compté 0)." : "") + " Prix au " + esc(market.maj || "") + ".";
+  renderRevSet(list); drawRev();
+}
+function renderRevSet(list){
+  const tb = $("revTb"); if (tb.contains(document.activeElement)) return;
+  tb.innerHTML = list.map(s => { const m = mwOf(s);
+    const f = (key, v) => '<td><input type="number" min="0" step="0.01" inputmode="decimal" data-s="' + s.id + '" data-k="' + key + '" value="' + (v || "") + '" placeholder="0" aria-label="' + key + " MW " + esc(label(s)) + '"></td>';
+    return "<tr><td>" + esc(label(s)) + "</td>" + f("fcr", m.fcr) + f("up", m.up) + f("dn", m.dn) + "</tr>"; }).join("");
+  const k = market && market.defauts || {};
+  if (document.activeElement !== $("feeF")) $("feeF").value = revCfg.fF == null ? (k.fraisFcr ?? 0) : revCfg.fF;
+  if (document.activeElement !== $("feeA")) $("feeA").value = revCfg.fA == null ? (k.fraisAfrr ?? 15) : revCfg.fA;
+}
+function drawRev(){
+  const s = $("revChart"), W = s.clientWidth, H = s.clientHeight; if (!W || !H) return;
+  if (!revRows.length){ s.innerHTML = ""; return; }
+  const mx = Math.max(1, ...revRows.map(r => r.fcr + r.cap + r.ene));
+  const L = W < 520 ? 40 : 50, R = 4, T = 8, B = 20, n = revRows.length, bw = (W - L - R) / n;
+  const Y = v => H - B - v / mx * (H - T - B);
+  let g = "";
+  for (const f of [0.5, 1]){ const y = Y(mx * f); g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#e3e6e2"/><text x="' + (L - 4) + '" y="' + (y + 4) + '" font-size="11" fill="#6f7471" text-anchor="end">' + (mx * f >= 1000 ? (mx * f / 1000).toFixed(1) + "k" : Math.round(mx * f)) + "</text>"; }
+  revRows.forEach((r, i) => { const x = L + i * bw + bw * 0.12, w = Math.max(1, bw * 0.76); let y = H - B;
+    for (const [v, c] of [[r.fcr, "#A94912"], [r.cap, "#8DB6DA"], [r.ene, "#2F6EA8"]]){ if (v <= 0) continue; const h = v / mx * (H - T - B); y -= h;
+      g += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + c + '"/>'; }
+    g += '<rect data-i="' + i + '" x="' + (L + i * bw).toFixed(1) + '" y="' + T + '" width="' + bw.toFixed(1) + '" height="' + (H - T - B) + '" fill="transparent"/>';
+    if (r.d.endsWith("-01") || i === 0) g += '<text x="' + (L + i * bw) + '" y="' + (H - 5) + '" font-size="11" fill="#6f7471">' + r.d.slice(8, 10) + "." + r.d.slice(5, 7) + "</text>"; });
+  s.innerHTML = '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" stroke="#b9beba"/>' + g;
+}
+$("revChart").addEventListener("click", ev => { const t = ev.target.closest("rect[data-i]"); if (!t) return; const r = revRows[+t.dataset.i];
+  $("revTip").textContent = r.d.slice(8, 10) + "." + r.d.slice(5, 7) + "." + r.d.slice(0, 4) + " : " + chf(r.fcr + r.cap + r.ene) + " (FCR " + chf(r.fcr) +
+    ", aFRR capacité " + chf(r.cap) + ", énergie " + (r.eneKnown ? chf(r.ene) : "inconnue") + ")" + (r.real ? " · réel" : ""); });
+document.querySelector("#cRev .seg").addEventListener("click", ev => { const b = ev.target.closest("button[data-n]"); if (!b) return; revCfg.n = +b.dataset.n; saveRev(); renderRev(); });
+$("revTb").addEventListener("change", ev => { const i = ev.target.closest("input[data-s]"); if (!i) return; const v = Math.max(0, parseFloat(String(i.value).replace(",", ".")) || 0);
+  const m = revCfg.mw[i.dataset.s] = Object.assign({}, mwOf(sites.find(x => x.id === i.dataset.s) || {}), revCfg.mw[i.dataset.s]); m[i.dataset.k] = v; saveRev(); renderRev(); });
+for (const [id, key] of [["feeF", "fF"], ["feeA", "fA"]]) $(id).addEventListener("change", () => { const v = parseFloat($(id).value); revCfg[key] = isFinite(v) ? Math.max(0, Math.min(100, v)) : null; saveRev(); renderRev(); });
+new ResizeObserver(drawRev).observe($("revChart"));
+// pour les essais automatiques seulement
+window.__rev = {get rows(){ return revRows; }, cfg: revCfg, setSites(l){ sites = l; view = "all"; }, tick: () => tick()};
+
 // --- boucle de lecture ----------------------------------------------------
 let timer = null, busy = false;
 async function tick(){
   if (busy || document.hidden || locked) return; busy = true;
-  try{ await Promise.all(sites.map(fetchSite)); }finally{ busy = false; }
+  try{ await Promise.all(sites.map(fetchSite)); loadMarket(); sites.forEach(fetchSvc); }finally{ busy = false; }
   render();
 }
 function restart(){ clearInterval(timer); timer = setInterval(tick, every * 1000); tick(); }

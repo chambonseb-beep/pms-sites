@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="PMS Sites">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#1E7364">
+<meta name="theme-color" content="#FFFFFF">
 <link rel="manifest" href="sites.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>PMS Sites</title>
@@ -98,11 +98,47 @@ textarea{min-height:90px}
 .revtip{font-size:13px;color:var(--mute);min-height:20px;margin-top:4px;font-variant-numeric:tabular-nums}
 @media(max-width:420px){th.opt,td.opt{display:none}}
 @media(prefers-reduced-motion:no-preference){.soc .bar div{transition:width .6s}}
+
+/* Charte Romande Energie (10.12.2026, « mettre plus aux couleurs de RE », d'après le modèle PowerPoint RE) :
+   logo couleur dans l'en-tête (variante « blanc »), texte 414141, vert 1E7364 pour les titres de cartes, les onglets
+   et les boutons, menthe claire E8F6F2 pour les tuiles et les lignes alternées, tableaux à en-tête vert, rouge BC2749
+   réservé au logo et aux alertes. Les couleurs des courbes ne changent pas. */
+:root{--bg:#F3FAF8;--line:#D3ECE5;--mintl:#E8F6F2;--mintd:#7CCDB9}
+header{background:#fff;color:var(--ink);border-bottom:4px solid var(--mint)}
+.logo-re{height:44px;width:auto;flex:none;display:block}
+.top h1{color:var(--ink);letter-spacing:.2px;border-left:1px solid #cfd8d5;padding-left:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top small{color:var(--mute);opacity:1}
+header button{background:#fff;border-color:var(--mintd);color:var(--green);font-weight:600}
+.tab{background:#fff;border:1px solid var(--mintd);color:var(--ink);font-weight:400}
+@media(max-width:928px){.tabs{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px;scroll-padding-inline:14px}}
+.tab[aria-current=true]{background:var(--green);border-color:var(--green);color:#fff;font-weight:700}
+.tab .dot{background:#2FA58B}
+.tab[aria-current=true] .dot{background:var(--mint)}
+.tab[aria-current=true] .dot.off{background:var(--red);box-shadow:0 0 0 2px #fff}
+.tab[aria-current=true] .dot.wait{background:#dfe6e3}
+button:focus-visible,.btn:focus-visible,input:focus-visible{outline-color:var(--green)}
+.card{border-color:var(--line);box-shadow:0 1px 2px rgba(30,115,100,.06)}
+.card h2{color:var(--green);font-size:16px;font-weight:700}
+.card h2 span{color:var(--mute)}
+.kpi{background:var(--mintl)}
+.kpi span{color:var(--green);font-weight:600}
+.soc .bar{background:var(--mintl);box-shadow:inset 0 0 0 1px var(--line)}
+button,.btn{border-color:var(--line)}
+main button:not(.primary):not([aria-pressed=true]):hover{background:var(--mintl)}
+thead th{background:var(--green);color:#fff;border-bottom:0}
+thead th:first-child{border-radius:8px 0 0 8px}thead th:last-child{border-radius:0 8px 8px 0}
+tbody tr:nth-child(even){background:var(--mintl)}
+.revset summary{font-weight:600}
+.legend button::before,.legend span::before{border-radius:50%}
+.warn,.danger{color:var(--red)}
+input[type=checkbox]{accent-color:var(--green)}
+.majl .ko{color:var(--red)}
 </style>
 </head>
 <body>
 <header>
   <div class="top">
+    <img class="logo-re" alt="Romande Energie" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKwAAACQCAMAAACiV3A8AAAAwFBMVEUAAAC8JUlGRkbFJ009PT1DQ0NVVVW9IklDQ0NDQ0OqAFW7IUlDQ0N/AABFRUW/Pz9DQ0P/AH//AABDQ0N/f3+8JEe8JEi8JEi8JEm8JEh/AH+qVVX/VVXAJUrIKEu2HjzAJUq/AD/BJEnAJEj/AFW3JzoqKiqZMzPDHU3AJUpIOzuxHUjMMzNQUFDAJElyOTnGHDg/Pz8/SEg/RkYqVVVVKipISD9/KiqfHz+/H0fUKj/MM2b/f3////8AAAAAAAAvz1O7AAAAQHRSTlMA/Pv+B80DLHCTAxytAhAELgIBTgJPb5DPrQIDA9EPCq8ETC8DDwYFD5EUEwX/dAQJIBwoBgYcBgggDAUCAQAAMKSGKgAACstJREFUeNrtXId2ozgXFkaiGWNMsXGKk0kyfWZ3/97f/7X+WyQhwNnYmcSxzo5mTkwR4tPV1XcLCCFeqczXwpeSiTici4UfYJdiE7bw14tSiS7ceAK2Ep+CsPNEZVfiPgiCHYD2oDyINgyCGEB7Mb/WYQAzLPOFDAJf6IDBrv0Am4ktgPWEuy58Aos2wTOwW3Hph1lgsNlPsH9ksF7p7MInNlj5xLNeWTCvfAPPvC6P/FkTKVz4wQZxEAZzP2KwSrzH6NYLrOzQ+pI3oBnmTUYGlXbnixoI8c9W/CyvpQk/y8/ys7yaxV1k2dKUbLU4V85dZMvLKbYFYD4zxFWmbezuX3Hbrrm0d/F8fnZDf0Xe9u5uve2CIHRKEHTdZt2+LORs+fxnVxkind9tukDjs8Xsd9tf4hf27q6qZwm1QqS3wRAm4QxQqPH8I8e9LzaM8/UdDtTRcKsH+HP/ORgCJeDbdfzJVnvJCZZhnHfb/gZwj7xO3LTXU6Td5m5HIJG8qpemgv8CWrjH+v0x47WqxM16CrX7fJ/RLHg1wsoo4A+v10uRLQ7kKiHabgw12Lb/xoDhVZm1IrQItxUHRSUANZ5ADW9jQvr6pI56q29YPemTvhM3m4lUP8doxU5ira5EGzLcNYL5/RhWwLzaI9XsZJ73UsSMAO/7ewLKxD8mYu1AfbJTJmLs2JJws8erxROxAo9kJ45n4HasCiDcm8dUYWnq9FivY/EGuTiwSPNbFi4AWD5mQEaGdV29UVojM3Mn3Ju51BQ3wNoewB6vx2FfP7Nw1xNnYQ/W7dc3zRYh35MuTFJs1eUE62bxxpnjCqZWi3DHaN9NsK5F9eaJ4xXywi1RWObywBTr8hzCKzQK8efr0Hk5Z8kG2cHaio9nEliRPbqPbf4yo+cF54kVlWE5MBjxiF9b8e284tbVwpLWf7pwpK8fxZmW8eQCrN/OFetYYc/5KUe1+hoMEgJdlp3tg4OroRKE4fx8E9z4vvGICM736ewqGzDBWT+WuxqarrBbXp2twlbVfDi74jNWgpFPAErwTngi2LC7eZy1mqh5sr0mik4n2Hb81pa0KPj3h7HIHwkiXSpwX4eTBRTbMmCUZVkW/T2lPSmhmMO2TlTYg9ASXF7YBqm/TWHKwVgvh4bWmV1yRkUlv2oUqcL9vNbiSWCnFA38K2ErEYwCt1PYjkRN5xFXAa3A2ZTby5MCjvJVfOQIsNuhYLUSOI3lBe6mM3cfcCkNMRK5Bij0dg7VuTMKFJg6oAC0si3UqFP10WArsQv2CpYaU0mSE6QPBGKWpgQ5FZHuSy4iFiaD1UdRjJJ7l2CFGisKCWBTbhDQFtgZaB9K/bzp5bwTSZJJBQ0edB3FlKLsipxGt2As6oMWJoON8CjsFig5OjxDyXNLoAwzHBPsjyqoanJsRmmgBfe9xmJjKSg/CphulNJEotFEZDyopdDqkpMalCg8FJwd9Zz7ldA5VWALJYkWO1MfRS8X4v3A0PZvbDW6sULhDVGwBXEXSVzxrRME0SB4UggWbFmzKmP/EhdWzcoMp3LSJLguKQf88qQWuFwwfFcHUaZaw1JqniVe03TBoZV4e9hNS40Dpz1JV/yV5IewFA1CKVgZjDbn1Bk9257DBeHgXR1pJyvLhrnJSlbhXRQMLGwUJR0iFElDO9wn8WeaY6ysqW5Dg7VkUx7OBY5FAK/gqtcCIsxcz9zccBMPIt+KD+MZBiu+wMEvJLKIBJnzxKyZH0gZpKa3lDpTY4kOnl7xI+4WMxcTuYyYEuAX1PYvhL+HgqAJLKnGLM+ZLlhzpFSGSiNSBqm1uTZkc4xf4Khs2H1z7TfCkXQznsmaZ/AAq2GtiSAxJsoqjplViSgsV9BZnks5MRppRXQU2E24P0CQWjLMA3yDtJRlwlBYCwg5sISm0EQPLMHk7kSabnV/0RGo2cxQZ9g1kIcylzu/3MgrMnOqYDMke1uJdyItiKSphFKT0sxsGuBCsefAs56Zy5YUTvQN5gfOL8eVHb9qypJh0UoQnvENFCheQyeB35PvCs6Jv6HUqCK4YlGtCQwmm9CaXBr9ZtdIC+EosAsA65paN/yWYLRpfArYIOepTNI8hU3YLvqTTDy4Xxsrj2fpej1IsPUFL9elts3qchh3DULwp947j3pW+9HyLPf9YUAGozjR+tPORgT/R8cYOpwQ9iSf7f1x3mqkLn0lXZpnuFw35/2qqQt2z9vRkSk2EozsmWZvFd6XQy6KSJaNkeiosnPx4TT7smmY5sf080mwk/lVpHkOoQFQAAcsdZ4niAJCA70FLMBV0lwHYzntJ67XV9RprpTK01r8D9uBVgeVof0D80a9TRgn45wYbPbBRlfoVWuviXowc10nJ6yquS8QiiUOnUoOHqmyPDYGy1wDNlpUzXdGkajUWgkKR6R19ujOVCWXNuDN1cx6AaLUfoxSfAmJQH2wleni5GjJjpdKSO1Y9cOpTa00xk2HrWLoTySMkJGhzYXYHYIjWZSl48z1lZ+js2G3G4NFT6aJmmaoFSW7LyVF2xSpSF1FR0JSq0nE+8NAQItAmsq2/SPBTqxM7vacRaIGzp6c+KQcv2hXPdKRoUSia5rIkacUxr99nmS3k8S8IpVSikJVBlYa/1BF5s5Ux8RnqCd1omeiMxHFKAyVujK1Xx5tFKZLPo0r/b22gVPKfrMJUxudGph9dzMc1gek7pIDmXOHCK3inFJzdAzmBApjsNwY8WDJ5MqeP8rOhKmkvG6VuvciG+tlfhgkFrCBP1myIY4+0PfOBmCXE+ZSYuzfMt+4zFWMJk9RKhu2G/89TVzmmkV79f3pQCF+zNrqO1PUEQlL5uR287TRnFlgIlNGfSSks4cN7ytpwq7apBaVm/DB9g/jAydSGEvW3NkWjrqkHtOSaLYeMLGNhLRoWYw0fyKtqZq5Il25Pso5oBXKBuzVhLkU6VSaiJ7/I07IWebSVdLCagplxzA1pyOamcrJqBVuGGoSPqb940zYlA36gE6Bf2dFwiwRmXSHKWSvTHbZaG3kBF4z6QpfHB+DOdw14dmI+IYK5VgT+qWZB/acCSO1VXLc/bsiH4FqqMI4MiRWw1wiV0r7XPZaVR9KByYIe/GViY31ZmUBIe/Bj44WFyssF9XkjWf8PJAB+0pPls1cf8oJv7haXo1fdMqG6zVslmO6QDWzhbq6Mr+4ZQ8N67gnVrZcXv56eZmNr3UuXvUvwPz2fh5zmX/aaYHaF6Acg/vGS3/v79ZbXLLRl67bbtZ3u4HSPhKJmx6eoojWrNiYLNkIg+6Xe6u+HzXTDrPeC1q6fKoi1ox1coIO3sbm02vWSxza20Fi6fXB0nIYUoLBuh1cB9Pu9pDX2Cos56crZjnCbn4ft1DW+Afm2A1D7NcqVCvWg0Eq+fRlcbVvRUE1WrrR88GIDhanKxbbAgjtgdbwPWT7FsJURju9WANuXvD1YnW9eWITdpUHC9ZtXsaHz1esNHv58ckVrbV7UgfnKNpKE8LOh0+KXurlV17oQZXdoBmDaMGHj7XqbEfox4cv9apBP766UmWf8LNh5/54aeAq+vJ1q3f0wajupvLiIzFefTisylbbEES78kK0i2rehb6IFjh2fh0G84Ufn/HOcMn15sil+m+J9vqs308foZ1fd758sRXQfr3eeIN2JW62rR+f56PMkWjfn5Zr/w+uiqj8+yaOTgAAAABJRU5ErkJggg==">
     <h1>PMS <small id="hsub">tous les sites</small></h1>
     <button id="bManage" aria-label="Gérer les sites">Sites</button>
   </div>
@@ -517,10 +553,10 @@ function drawChart(){
   const area = (i, sign) => { const pts = rows.filter(r => r[i] != null); if (!pts.length) return "";
     return "M" + X(pts[0][0]).toFixed(1) + " " + y0 + pts.map(r => "L" + X(r[0]).toFixed(1) + " " + Y(sign * r[i]).toFixed(1)).join("") + "L" + X(pts[pts.length - 1][0]).toFixed(1) + " " + y0 + "Z"; };
   let g = "";
-  for (let h = 0; h <= 24; h += (W < 520 ? 6 : 3)) g += '<line x1="' + X(h * 60) + '" x2="' + X(h * 60) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#e3e6e2"/><text x="' + X(h * 60) + '" y="' + (H - 5) + '" font-size="11" fill="#6f7471" text-anchor="' + (h === 24 ? "end" : h ? "middle" : "start") + '">' + h + "h</text>";
+  for (let h = 0; h <= 24; h += (W < 520 ? 6 : 3)) g += '<line x1="' + X(h * 60) + '" x2="' + X(h * 60) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#D3ECE5"/><text x="' + X(h * 60) + '" y="' + (H - 5) + '" font-size="11" fill="#6f7471" text-anchor="' + (h === 24 ? "end" : h ? "middle" : "start") + '">' + h + "h</text>";
   const tk = Math.round(mx);
   g += '<text x="' + (L - 4) + '" y="' + (T + 10) + '" font-size="11" fill="#6f7471" text-anchor="end">' + tk + '</text><text x="' + (L - 4) + '" y="' + (H - B - 2) + '" font-size="11" fill="#6f7471" text-anchor="end">−' + tk + '</text><text x="' + (L - 4) + '" y="' + (y0 + 4) + '" font-size="11" fill="#6f7471" text-anchor="end">0</text>';
-  s.innerHTML = g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0 + '" y2="' + y0 + '" stroke="#b9beba"/>' +
+  s.innerHTML = g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0 + '" y2="' + y0 + '" stroke="#8FB9AF"/>' +
     (on("pv") ? '<path d="' + area(1, 1) + '" fill="#F3CA7E" fill-opacity=".55"/><path d="' + path(1, 1) + '" fill="none" stroke="#e0a526" stroke-width="1.5"/>' : "") +
     (on("load") ? '<path d="' + area(2, -1) + '" fill="#414141" fill-opacity=".12"/><path d="' + path(2, -1) + '" fill="none" stroke="#414141" stroke-width="1.5"/>' : "") +
     (on("grid") ? '<path d="' + path(3, 1) + '" fill="none" stroke="#8F4BA2" stroke-width="1.3"/>' : "") + (on("bat") ? '<path d="' + path(4, 1) + '" fill="none" stroke="#1E7364" stroke-width="1.3"/>' : "") +
@@ -660,7 +696,7 @@ function drawRev(){
   const L = W < 520 ? 40 : 50, R = 4, T = 8, B = 20, n = revRows.length, bw = (W - L - R) / n;
   const Y = v => H - B - v / mx * (H - T - B);
   let g = "";
-  for (const f of [0.5, 1]){ const y = Y(mx * f); g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#e3e6e2"/><text x="' + (L - 4) + '" y="' + (y + 4) + '" font-size="11" fill="#6f7471" text-anchor="end">' + (mx * f >= 1000 ? (mx * f / 1000).toFixed(1) + "k" : Math.round(mx * f)) + "</text>"; }
+  for (const f of [0.5, 1]){ const y = Y(mx * f); g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#D3ECE5"/><text x="' + (L - 4) + '" y="' + (y + 4) + '" font-size="11" fill="#6f7471" text-anchor="end">' + (mx * f >= 1000 ? (mx * f / 1000).toFixed(1) + "k" : Math.round(mx * f)) + "</text>"; }
   revRows.forEach((r, i) => { const x = L + i * bw + bw * 0.12, w = Math.max(1, bw * 0.76); let y = H - B;
     for (const [v, c, e] of [[r.fcrM, "#A94912"], [r.fcrE, "#A94912", 1], [r.capM, "#8DB6DA"], [r.capE, "#8DB6DA", 1], [r.eneM, "#2F6EA8"], [r.eneE, "#2F6EA8", 1]]){
       if (v <= 0) continue; const h = v / mx * (H - T - B); y -= h;
@@ -669,7 +705,7 @@ function drawRev(){
     g += '<rect data-i="' + i + '" x="' + (L + i * bw).toFixed(1) + '" y="' + T + '" width="' + bw.toFixed(1) + '" height="' + (H - T - B) + '" fill="transparent"/>';
     if (n <= 7 || r.d.endsWith("-01") || i === 0) g += '<text x="' + (L + i * bw + (n <= 7 ? bw / 2 : 0)) + '" y="' + (H - 5) + '" font-size="11" fill="#6f7471"' +
       (n <= 7 ? ' text-anchor="middle"' : "") + ">" + r.d.slice(8, 10) + "." + r.d.slice(5, 7) + "</text>"; });
-  s.innerHTML = '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" stroke="#b9beba"/>' + g;
+  s.innerHTML = '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" stroke="#8FB9AF"/>' + g;
 }
 $("revChart").addEventListener("click", ev => { const t = ev.target.closest("rect[data-i]"); if (!t) return; const r = revRows[+t.dataset.i];
   $("revTip").textContent = r.d.slice(8, 10) + "." + r.d.slice(5, 7) + "." + r.d.slice(0, 4) + " : " + chf(r.fcr + r.cap + r.ene) + " (FCR " + chf(r.fcr) +

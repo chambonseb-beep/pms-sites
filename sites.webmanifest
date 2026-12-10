@@ -1,6 +1,6 @@
 {
- "name": "PMS Sites",
- "short_name": "PMS Sites",
+ "name": "Cockpit BESS",
+ "short_name": "Cockpit BESS",
  "lang": "fr",
  "start_url": "./",
  "scope": "./",

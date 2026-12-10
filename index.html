@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="PMS Sites">
+<meta name="apple-mobile-web-app-title" content="Cockpit BESS">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#FFFFFF">
 <link rel="manifest" href="sites.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<title>PMS Sites</title>
+<title>Cockpit BESS</title>
 <style>
 /* VOICE  sobre, tableau de bord d'exploitation, lisible au soleil sur un téléphone
    IDEA   le tableau de quart d'un dispatching : une ligne par site, un total en tête
@@ -107,7 +107,7 @@ textarea{min-height:90px}
 header{background:#fff;color:var(--ink);border-bottom:4px solid var(--mint)}
 .logo-re{height:44px;width:auto;flex:none;display:block}
 .top h1{color:var(--ink);letter-spacing:.2px;border-left:1px solid #cfd8d5;padding-left:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.top small{color:var(--mute);opacity:1}
+.top h1{line-height:1.15}.top small{color:var(--mute);opacity:1;display:block;font-size:13px;line-height:1.3;overflow:hidden;text-overflow:ellipsis}
 header button{background:#fff;border-color:var(--mintd);color:var(--green);font-weight:600}
 .tab{background:#fff;border:1px solid var(--mintd);color:var(--ink);font-weight:400}
 @media(max-width:928px){.tabs{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px;scroll-padding-inline:14px}}
@@ -140,7 +140,7 @@ input[type=checkbox]{accent-color:var(--green)}
 <header>
   <div class="top">
     <img class="logo-re" alt="Romande Energie" src="data:image/png;base64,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">
-    <h1>PMS <small id="hsub">tous les sites</small></h1>
+    <h1>Cockpit BESS <small id="hsub">tous les sites</small></h1>
     <button id="bManage" aria-label="Gérer les sites">Sites</button>
   </div>
   <nav class="tabs" id="tabs" aria-label="Vues"></nav>

@@ -200,9 +200,10 @@ textarea{min-height:90px}
       </form>
     </div>
     <div class="card">
-      <h2>Copier la liste vers un autre téléphone</h2>
-      <div class="row"><button id="bExport">Copier la liste</button></div>
-      <label class="f" for="iImport">Coller une liste reçue</label>
+      <h2>Passer à un autre téléphone</h2>
+      <p class="note" style="margin-top:0">Copie les sites et tous les réglages de l'app (MW engagés, seuils aFRR, frais, courbes masquées). L'historique reste dans chaque EMS : l'autre téléphone le relit tout seul. Les mots de passe et le verrou Face ID ne partent pas : à régler sur le nouveau téléphone.</p>
+      <div class="row"><button id="bExport">Copier sites et réglages</button><button id="bShare" class="hide">Partager…</button></div>
+      <label class="f" for="iImport">Coller le texte reçu</label>
       <textarea id="iImport" autocomplete="off"></textarea>
       <div class="row" style="margin-top:8px"><button id="bImport">Remplacer ma liste</button></div>
       <p class="note" id="ioOut"></p>
@@ -330,6 +331,10 @@ function dayOf(list){
       const o = m.get(k) || [k, null, null, null, null, null, null, null];
       // colonnes 5 et 6 (EMS 1.59) : parts FCR et aFRR de la batterie, absentes avant la 1.59
       const q = r.slice(0, 7);
+      // Seb (09.12.2026, 22 h) : site sans ECGrid, aFRR d'après le seuil réglé dans la carte Revenus : la batterie au-delà du
+      // seuil (moyenne de la minute) est la part aFRR. Seulement si l'EMS ne la donne pas déjà (ECGrid ou aFRR manuelle).
+      const thr = seuilCourbe(s);
+      if (thr != null && q[6] == null && q[4] != null) q[6] = Math.abs(q[4]) > thr ? q[4] : 0;
       // usine absente (site sans PV : l'EMS ne la calcule pas) : réseau + batterie (+ PV), comme l'interface du site
       if (q[2] == null && q[3] != null) q[2] = Math.max(0, (q[1] || 0) + q[3] + (q[4] || 0));
       // 7 : part de la batterie pour l'autoconsommation du site (le reste quand FCR / aFRR sont connues)
@@ -339,6 +344,14 @@ function dayOf(list){
     }
   }
   return [...m.values()].sort((p, q) => p[0] - q[0]);
+}
+
+// seuil aFRR à appliquer aux courbes d'un site : site sans ECGrid, dont l'aFRR est réglée dans la carte Revenus
+// (seuil saisi ou MW aFRR saisis) ; null sinon (aucune aFRR, ou parts déjà données par l'EMS)
+function seuilCourbe(s){
+  if (typeof ecgridOf !== "function" || ecgridOf(s)) return null;
+  const mw = mwSaisi(s), set = revCfg.seuil && revCfg.seuil[s.id] != null;
+  return set || mw.up || mw.dn ? seuilOf(s) : null;
 }
 
 // --- affichage ------------------------------------------------------------
@@ -463,6 +476,8 @@ function render(){
   }).join("");
   $("cOpen").classList.toggle("hide", !one || demo);
   if (one) $("aOpen").href = one.url;
+  // seuil aFRR tracé sur le graphe du jour (vue d'un site sans ECGrid)
+  seuilTrace = one ? seuilCourbe(one) : null;
   rows = dayOf(list); drawChart(); renderRev();
   const e = {pv:0, load:0, imp:0, exp:0, dis:0, chg:0};
   for (const r of rows){ if (r[1] != null) e.pv += r[1] / 60; if (r[2] != null) e.load += r[2] / 60;
@@ -475,7 +490,7 @@ function render(){
     .concat(e.auto != null ? [["Batterie autoconso.", e.auto]] : [], hasF ? [["FCR échangé", e.fcr]] : [], hasA ? [["aFRR échangé", e.afrr]] : [])
     .map(x => "<div>" + x[0] + " <b>" + kwh(x[1]) + "</b></div>").join("") : '<div class="note">Pas encore de bilan aujourd\'hui.</div>';
 }
-let rows = [];
+let rows = [], seuilTrace = null;
 /* Courbes au choix (Seb, 05.12.2026) : un toucher sur la légende masque ou affiche une courbe ; choix gardé dans le téléphone.
    FCR et aFRR (parts de la batterie, EMS 1.59 ou plus) n'apparaissent que si un site en donne. */
 const SERIES = [["pv", "PV", "--pv", 1], ["load", "Usine", "--load", 2], ["grid", "Réseau", "--grid", 3], ["bat", "Batterie", "--bat", 4],
@@ -494,6 +509,7 @@ function drawChart(){
   const s = $("chart"), W = s.clientWidth, H = s.clientHeight; if (!W || !H) return;
   if (!rows.length){ s.innerHTML = ""; return; }
   let mx = 1; for (const r of rows) for (const x of SERIES) if (on(x[0]) && r[x[3]] != null) mx = Math.max(mx, Math.abs(r[x[3]]));
+  if (seuilTrace != null && on("afrr")) mx = Math.max(mx, seuilTrace * 1.1);
   const L = W < 520 ? 34 : 44, R = 6, T = 8, B = 20, y0 = T + (H - T - B) / 2;
   const X = m => L + (W - L - R) * m / 1440, Y = v => y0 - v / mx * (H - T - B) / 2;
   const path = (i, sign) => { let d = "", up = false; for (const r of rows){ if (r[i] == null){ up = false; continue; }
@@ -509,7 +525,10 @@ function drawChart(){
     (on("load") ? '<path d="' + area(2, -1) + '" fill="#414141" fill-opacity=".12"/><path d="' + path(2, -1) + '" fill="none" stroke="#414141" stroke-width="1.5"/>' : "") +
     (on("grid") ? '<path d="' + path(3, 1) + '" fill="none" stroke="#8F4BA2" stroke-width="1.3"/>' : "") + (on("bat") ? '<path d="' + path(4, 1) + '" fill="none" stroke="#1E7364" stroke-width="1.3"/>' : "") +
     (on("auto") ? '<path d="' + path(7, 1) + '" fill="none" stroke="#4FA88F" stroke-width="1.3"/>' : "") +
-    (on("fcr") ? '<path d="' + path(5, 1) + '" fill="none" stroke="#A94912" stroke-width="1.3"/>' : "") + (on("afrr") ? '<path d="' + path(6, 1) + '" fill="none" stroke="#2F6EA8" stroke-width="1.3"/>' : "");
+    (on("fcr") ? '<path d="' + path(5, 1) + '" fill="none" stroke="#A94912" stroke-width="1.3"/>' : "") + (on("afrr") ? '<path d="' + path(6, 1) + '" fill="none" stroke="#2F6EA8" stroke-width="1.8"/>' : "") +
+    (seuilTrace != null && on("afrr") ? [1, -1].map(k => '<line class="seuil" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(k * seuilTrace).toFixed(1) + '" y2="' + Y(k * seuilTrace).toFixed(1) +
+      '" stroke="#2F6EA8" stroke-dasharray="5 4" stroke-width="1"/>').join("") + '<text x="' + (W - R - 2) + '" y="' + (Y(seuilTrace) - 4).toFixed(1) +
+      '" font-size="11" fill="#2F6EA8" text-anchor="end">seuil aFRR ±' + Math.round(seuilTrace) + " kW</text>" : "");
 }
 const ro = new ResizeObserver(drawChart); ro.observe($("chart"));
 
@@ -743,19 +762,52 @@ $("siteList").onclick = ev => {
     $("formTitle").textContent = "Modifier « " + label(editing) + " »"; $("bSave").textContent = "Enregistrer"; $("bCancelEdit").classList.remove("hide"); $("iUrl").focus(); }
 };
 $("iEvery").onchange = () => { every = +$("iEvery").value; store.set("every", every); restart(); };
+/* Seb (10.12.2026) : « déplacer d'un smartphone vers un autre en gardant l'historique et autres ». Le texte copié porte
+   la liste des sites ET tous les réglages de l'app : MW engagés et seuil aFRR de chaque site, case « compter dans le
+   total », frais et période des revenus, courbes masquées, rafraîchissement. Jamais les mots de passe ni le verrou
+   Face ID (propres à chaque téléphone). L'historique (bilans, revenus mesurés) est gardé par chaque EMS : l'autre
+   téléphone le relit tout seul. */
+function exportText(){
+  const list = sites.filter(s => !s.demo), seuil = revCfg.seuil || {};
+  return JSON.stringify({pms:"sites", v:2, sites: list.map(s => { const o = {url:s.url, name:s.name || ""};
+      if (s.off) o.off = true; if (revCfg.mw[s.id]) o.mw = revCfg.mw[s.id]; if (seuil[s.id] != null) o.seuil = seuil[s.id]; return o; }),
+    reglages: {revenus: {n: revCfg.n, fF: revCfg.fF, fA: revCfg.fA}, courbesOff: [...curveOff], every}});
+}
 $("bExport").onclick = async () => {
-  const txt = JSON.stringify(sites.filter(s => !s.demo).map(s => ({url:s.url, name:s.name || ""})));
-  try{ await navigator.clipboard.writeText(txt); $("ioOut").textContent = "Liste copiée : colle-la sur l'autre téléphone."; }
+  const txt = exportText();
+  try{ await navigator.clipboard.writeText(txt); $("ioOut").textContent = "Sites et réglages copiés : colle-les sur l'autre téléphone (Messages, AirDrop, mail…)."; }
   catch(e){ $("iImport").value = txt; $("ioOut").textContent = "Copie refusée : sélectionne le texte ci-dessus et copie-le."; }
 };
+if (navigator.share) $("bShare").classList.remove("hide");
+$("bShare").onclick = async () => {
+  try{ await navigator.share({title: "PMS Sites : sites et réglages", text: exportText()}); $("ioOut").textContent = "Envoyé : sur l'autre téléphone, colle le texte ci-dessous puis « Remplacer ma liste »."; }
+  catch(e){ if (e && e.name !== "AbortError") $("ioOut").textContent = "Partage impossible : utilise « Copier »."; }
+};
 $("bImport").onclick = () => {
-  try{ const l = JSON.parse($("iImport").value);
-    if (!Array.isArray(l)) throw 0;
-    const n = l.map(x => ({id:newId(), url:baseOf(x.url), name:String(x.name || "").slice(0, 40), off:false})).filter(x => x.url);
+  try{ const raw = JSON.parse($("iImport").value.trim());
+    // ancien format (liste seule, avant le 10.12.2026) ou nouveau (sites + réglages)
+    const l = Array.isArray(raw) ? raw : raw && raw.pms === "sites" && Array.isArray(raw.sites) ? raw.sites : null;
+    if (!l) throw 0;
+    const num = v => { const x = parseFloat(v); return isFinite(x) && x >= 0 ? x : null; };
+    const mw = {}, seuil = {}, n = [];
+    for (const x of l){ const u = baseOf(x && x.url); if (!u) continue; const id = newId();
+      n.push({id, url:u, name:String(x.name || "").slice(0, 40), off: !!x.off});
+      if (x.mw && typeof x.mw === "object"){ const m = {}; for (const k of ["fcr", "up", "dn"]) if (num(x.mw[k]) != null) m[k] = num(x.mw[k]); mw[id] = m; }
+      if (num(x.seuil) != null) seuil[id] = num(x.seuil); }
     if (!n.length) throw 0;
-    sites = n; demo = false; store.set("demo", false); Object.keys(live).forEach(k => delete live[k]); save(); renderList(); tick();
-    $("ioOut").textContent = n.length + " site(s) importé(s)."; $("iImport").value = "";
-  }catch(e){ $("ioOut").textContent = "Texte pas reconnu : colle la liste copiée telle quelle."; }
+    sites = n; demo = false; store.set("demo", false); Object.keys(live).forEach(k => delete live[k]);
+    revCfg.mw = mw; revCfg.seuil = seuil;
+    const g = !Array.isArray(raw) && raw.reglages || {}, r = g.revenus || {};
+    if ([1, 2, 7, 30, 60].includes(r.n)) revCfg.n = r.n;
+    for (const k of ["fF", "fA"]) if (k in r) revCfg[k] = r[k] == null ? null : Math.min(100, num(r[k]) ?? 0);
+    saveRev();
+    if (Array.isArray(g.courbesOff)){ curveOff = new Set(g.courbesOff.map(String)); store.set("courbesOff", [...curveOff]); }
+    if ([5, 10, 30, 60].includes(g.every)){ every = g.every; store.set("every", every); $("iEvery").value = String(every); restart(); }
+    save(); renderList(); tick();
+    $("ioOut").textContent = n.length + " site(s) importé(s)" + (Array.isArray(raw) ? "." : ", avec leurs réglages (MW, seuils, revenus, courbes).") +
+      " Les mots de passe et le verrou Face ID se règlent sur ce téléphone.";
+    $("iImport").value = "";
+  }catch(e){ $("ioOut").textContent = "Texte pas reconnu : colle le texte copié tel quel."; }
 };
 function startDemo(){ demo = true; store.set("demo", true); sites = DEMO.map((d, i) => ({id:"demo" + i, url:"https://demo/", name:d.name, off:false, demo:true})); view = "all"; tick(); render(); }
 $("bDemo").onclick = startDemo;

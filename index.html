@@ -120,6 +120,7 @@ button:focus-visible,.btn:focus-visible,input:focus-visible{outline-color:var(--
 .card{border-color:var(--line);box-shadow:0 1px 2px rgba(30,115,100,.06)}
 .card h2{color:var(--green);font-size:16px;font-weight:700}
 .card h2 span{color:var(--mute)}
+.revmw{margin:10px 0 0;font-size:14px;font-variant-numeric:tabular-nums}.revmw:empty{display:none}.revmw b{color:var(--green);white-space:nowrap}.revmw small{color:var(--mute);font-size:13px}
 .kpi{background:var(--mintl)}
 .kpi span{color:var(--green);font-weight:600}
 .soc .bar{background:var(--mintl);box-shadow:inset 0 0 0 1px var(--line)}
@@ -191,6 +192,7 @@ input[type=checkbox]{accent-color:var(--green)}
       <h2>Revenus FCR et aFRR <span style="font-weight:400" id="revSub">(estimation)</span></h2>
       <div class="seg" role="group" aria-label="Période"><button type="button" data-n="1">24 h</button><button type="button" data-n="2">48 h</button><button type="button" data-n="7">1 sem.</button><button type="button" data-n="30">30 j</button><button type="button" data-n="60">60 j</button></div>
       <div class="kpis" id="revKpis"></div>
+      <p class="revmw" id="revMw"></p>
       <div class="fig bars"><svg id="revChart" role="img" aria-label="Revenus par jour"></svg></div>
       <div class="revtip" id="revTip">Touche une barre pour le détail du jour.</div>
       <div class="legend"><span style="--c:var(--fcr)">FCR</span><span style="--c:#8DB6DA">aFRR capacité</span><span style="--c:var(--afrr)">aFRR énergie</span></div>
@@ -665,6 +667,13 @@ function renderRev(){
     ["fcr", "FCR", chf(tot.fcr), part(mes.fcr, tot.fcr) || "capacité"],
     ["afrr", "aFRR capacité", chf(tot.cap), part(mes.cap, tot.cap) || "+ et −"], ["afrr", "aFRR énergie", chf(tot.ene), part(mes.ene, tot.ene) || "activations"]]
     .map(x => '<div class="kpi ' + x[0] + '"><span>' + x[1] + "</span><b>" + x[2] + "</b><i>" + x[3] + "</i></div>").join("");
+  // Seb (10.12.2026) : « montre aussi les MW engagés » : somme des sites affichés, et d'où viennent les valeurs
+  { const t = {fcr:0, up:0, dn:0}; let nE = 0, nS = 0;
+    for (const x of list){ const e = ecgridOf(x), m = e || mwSaisi(x); if (!(m.fcr || m.up || m.dn)) continue;
+      t.fcr += m.fcr || 0; t.up += m.up || 0; t.dn += m.dn || 0; if (e) nE++; else nS++; }
+    const f = v => (Math.round(v * 100) / 100).toLocaleString("fr-CH", {minimumFractionDigits: 2}) + " MW";
+    $("revMw").innerHTML = nE + nS ? "MW engagés : FCR <b>" + f(t.fcr) + "</b> · aFRR + <b>" + f(t.up) + "</b> · aFRR − <b>" + f(t.dn) + "</b> <small>(" +
+      (nE && nS ? nE + " site" + (nE > 1 ? "s" : "") + " lu" + (nE > 1 ? "s" : "") + " sur l'ECGrid, " + nS + " saisi" + (nS > 1 ? "s" : "") : nE ? "lus sur l'ECGrid" : "saisis") + ")</small>" : ""; }
   const nReal = revRows.reduce((a, r) => a + r.real, 0);
   const nAll = revRows.reduce((a, r) => a + r.n, 0);
   $("revSub").textContent = !nReal ? "(tout estimé)" : nReal >= nAll ? "(tout mesuré)" : "(mesuré : " + nReal + " jour·site sur " + nAll + ")";

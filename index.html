@@ -581,16 +581,16 @@ let market = null, marketAt = 0;
 const revCfg = Object.assign({n:60, fF:null, fA:null, mw:{}}, store.get("revenus", {}));
 const saveRev = () => store.set("revenus", revCfg);
 async function loadMarket(){
-  if (market && Date.now() - marketAt < 6 * 3600e3) return;
+  if (market && Date.now() - marketAt < 3600e3) return;
   try{ const r = await fetch(REV_URL, {cache:"no-cache", credentials:"omit"}); if (r.ok){ market = await r.json(); marketAt = Date.now(); renderRev(); } }catch(e){}
 }
-// données réelles d'un site (EMS 1.65) : lues au plus une fois par heure
+// données réelles d'un site (EMS 1.65) : relues toutes les 5 minutes (une activation aFRR doit se voir vite)
 async function fetchSvc(s){
   const L = live[s.id]; if (!L || !L.ok || demo) return;
-  if (L.svcAt && Date.now() - L.svcAt < 3600e3) return;
+  if (L.svcAt && Date.now() - L.svcAt < 290e3) return;
   const st = L.data && L.data.status; if (!st || !st.services_hist) return;   // EMS sans historique des services
   L.svcAt = Date.now();
-  try{ const r = await fetch(s.url + "api/public?svc=1", {cache:"no-store", credentials:"omit"}); if (r.ok){ const d = await r.json(); if (d && d.services_days) L.svc = d.services_days; } }catch(e){}
+  try{ const r = await fetch(s.url + "api/public?svc=1", {cache:"no-store", credentials:"omit"}); if (r.ok){ const d = await r.json(); if (d && d.services_days){ L.svc = d.services_days; renderRev(); } } }catch(e){}
 }
 const fees = () => {
   const dF = market && market.defauts ? market.defauts.fraisFcr : 0, dA = market && market.defauts ? market.defauts.fraisAfrr : 15;
@@ -647,10 +647,17 @@ function renderRev(){
   document.querySelectorAll("#cRev .seg button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.n === revCfg.n)));
   if (!market){ $("revKpis").innerHTML = ""; $("revChart").innerHTML = ""; $("revNote").textContent = "Lecture des prix de marché…"; return; }
   const k = fees(), days = Object.keys(market.jours).sort();
-  const today = new Date().toISOString().slice(0, 10);
-  const past = days.filter(d => d <= today).slice(-revCfg.n);
+  // jours du calendrier du téléphone (heure locale), jusqu'à aujourd'hui ; prix absents : ceux du dernier jour connu
+  const ymd = t => t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
+  const past = [], repris = [], prixDe = {};
+  for (let i = revCfg.n - 1; i >= 0; i--){ const t = new Date(); t.setDate(t.getDate() - i); const d = ymd(t);
+    if (!days.length || d < days[0]) continue;
+    if (market.jours[d]) prixDe[d] = market.jours[d];
+    else { const last = days.filter(x => x < d).pop(), m = Object.assign({}, market.jours[last]); delete m.eneUp; delete m.eneDn;
+      prixDe[d] = m; repris.push(d.slice(8, 10) + "." + d.slice(5, 7)); }
+    past.push(d); }
   // 1.66 (Seb : « mets en évidence quand c'est estimé et mesuré ») : chaque part est gardée en mesuré (M) et estimé (E)
-  revRows = past.map(d => { const m = market.jours[d], o = {d, fcr:0, cap:0, ene:0, eneKnown:true, real:0, n:list.length,
+  revRows = past.map(d => { const m = prixDe[d], o = {d, fcr:0, cap:0, ene:0, eneKnown:true, real:0, n:list.length,
       fcrM:0, capM:0, eneM:0, fcrE:0, capE:0, eneE:0};
     for (const s of list){ const r = revDay(s, d, m, k), t = r.real ? "M" : "E";
       o.fcr += r.fcr; o.cap += r.cap; o["fcr" + t] += r.fcr; o["cap" + t] += r.cap;
@@ -682,7 +689,8 @@ function renderRev(){
   $("revNote").innerHTML = "Revenu de marché d'une batterie de 1 MW (dashboards FCR et aFRR Suisse) × MW engagés, après frais agrégateur. " +
     "aFRR énergie : offres à ±" + (market.offreEurMWh || 500) + " €/MWh payées au prix offert, énergie activée à la seconde. " +
     "Le réel dépend des batteries (disponibilité, SOC, adjudication) : il sera un peu différent." +
-    (gaps.length ? " Énergie aFRR inconnue le " + gaps.join(", ") + " (compté 0)." : "") + " Prix au " + esc(market.maj || "") + ".";
+    (gaps.length ? " Énergie aFRR inconnue le " + gaps.join(", ") + " (compté 0)." : "") +
+    (repris.length ? " Prix du marché pas encore connus le " + repris.join(", ") + " : ceux du " + days[days.length - 1].slice(8, 10) + "." + days[days.length - 1].slice(5, 7) + " sont repris." : "") + " Prix au " + esc(market.maj || "") + ".";
   renderRevSet(list); drawRev();
 }
 function renderRevSet(list){

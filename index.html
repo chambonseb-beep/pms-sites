@@ -558,6 +558,7 @@ function drawChart(){
   for (let h = 0; h <= 24; h += (W < 520 ? 6 : 3)) g += '<line x1="' + X(h * 60) + '" x2="' + X(h * 60) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#D3ECE5"/><text x="' + X(h * 60) + '" y="' + (H - 5) + '" font-size="11" fill="#6f7471" text-anchor="' + (h === 24 ? "end" : h ? "middle" : "start") + '">' + h + "h</text>";
   const tk = Math.round(mx);
   g += '<text x="' + (L - 4) + '" y="' + (T + 10) + '" font-size="11" fill="#6f7471" text-anchor="end">' + tk + '</text><text x="' + (L - 4) + '" y="' + (H - B - 2) + '" font-size="11" fill="#6f7471" text-anchor="end">−' + tk + '</text><text x="' + (L - 4) + '" y="' + (y0 + 4) + '" font-size="11" fill="#6f7471" text-anchor="end">0</text>';
+  g += '<text x="' + (L - 4) + '" y="' + (T + 22) + '" font-size="10" fill="#6f7471" text-anchor="end">kW</text>';
   s.innerHTML = g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0 + '" y2="' + y0 + '" stroke="#8FB9AF"/>' +
     (on("pv") ? '<path d="' + area(1, 1) + '" fill="#F3CA7E" fill-opacity=".55"/><path d="' + path(1, 1) + '" fill="none" stroke="#e0a526" stroke-width="1.5"/>' : "") +
     (on("load") ? '<path d="' + area(2, -1) + '" fill="#414141" fill-opacity=".12"/><path d="' + path(2, -1) + '" fill="none" stroke="#414141" stroke-width="1.5"/>' : "") +
@@ -565,8 +566,20 @@ function drawChart(){
     (on("auto") ? '<path d="' + path(7, 1) + '" fill="none" stroke="#4FA88F" stroke-width="1.3"/>' : "") +
     (on("fcr") ? '<path d="' + path(5, 1) + '" fill="none" stroke="#A94912" stroke-width="1.3"/>' : "") + (on("afrr") ? '<path d="' + path(6, 1) + '" fill="none" stroke="#2F6EA8" stroke-width="1.8"/>' : "") +
     (seuilTrace != null && on("afrr") ? [1, -1].map(k => '<line class="seuil" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(k * seuilTrace).toFixed(1) + '" y2="' + Y(k * seuilTrace).toFixed(1) +
-      '" stroke="#2F6EA8" stroke-dasharray="5 4" stroke-width="1"/>').join("") + '<text x="' + (W - R - 2) + '" y="' + (Y(seuilTrace) - 4).toFixed(1) +
-      '" font-size="11" fill="#2F6EA8" text-anchor="end">seuil aFRR ±' + Math.round(seuilTrace) + " kW</text>" : "");
+      '" stroke="#2F6EA8" stroke-dasharray="5 4" stroke-width="1"/>').join("") + '<text x="' + (W - R - 2) + '" y="' + (Y(seuilTrace) + 13).toFixed(1) +
+      '" font-size="11" fill="#2F6EA8" text-anchor="end">seuil aFRR ±' + Math.round(seuilTrace) + " kW</text>" : "") + sens(W - R - 4, T + 12, H - B - 5);
+}
+/* Sens de l'axe (Seb, 17.12.2026 : « indiquer ce qui est soutirage et injection réseau »). Les courbes n'ont pas toutes le
+   même sens : Réseau positif = soutirage, mais Batterie, Batterie autoconso., FCR et aFRR positifs = décharge, donc la
+   batterie injecte vers le réseau. Les libellés suivent les courbes affichées pour rester justes. */
+function sens(x, yUp, yDn){
+  const up = [], dn = [], bat = ["bat", "auto", "fcr", "afrr"].some(k => on(k) && (k === "bat" || rows.some(r => r[SERIES.find(z => z[0] === k)[3]] != null)));
+  if (on("pv")) up.push("PV");
+  if (on("grid")){ up.push("soutirage réseau"); dn.push("injection réseau"); }
+  if (bat){ up.push(on("grid") ? "décharge batterie" : "batterie décharge = injection"); dn.push(on("grid") ? "charge batterie" : "batterie charge = soutirage"); }
+  if (on("load")) dn.push("usine");
+  const t = (y, txt) => txt ? '<text class="sens" x="' + x + '" y="' + y + '" font-size="11" fill="#414141" text-anchor="end" stroke="#fff" stroke-width="3" paint-order="stroke">' + txt + "</text>" : "";
+  return t(yUp, up.length ? "▲ " + up.join(" · ") : "") + t(yDn, dn.length ? "▼ " + dn.join(" · ") : "");
 }
 const ro = new ResizeObserver(drawChart); ro.observe($("chart"));
 

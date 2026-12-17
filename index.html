@@ -117,6 +117,15 @@ header button{background:#fff;border-color:var(--mintd);color:var(--green);font-
 .tab[aria-current=true] .dot.off{background:var(--red);box-shadow:0 0 0 2px #fff}
 .tab[aria-current=true] .dot.wait{background:#dfe6e3}
 button:focus-visible,.btn:focus-visible,input:focus-visible{outline-color:var(--green)}
+/* 1.69 : alarmes de l'ECpvX (rouge = batterie arrêtée, ambre = FCR / aFRR coupées, batterie en marche) */
+.tab .alm{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--red);color:#fff;font-size:11px;font-weight:800;font-style:normal;margin-left:2px}
+.tab .alm.service{background:#C98A12}
+.tab[aria-current=true] .alm{box-shadow:0 0 0 2px #fff}
+.card.alm{border-color:var(--red);background:#FCF2F4}.card.alm.service{border-color:#C98A12;background:#FDF8EC}
+.card.alm h2{color:var(--red);font-weight:700}.card.alm.service h2{color:#8A5A00}
+.card.alm ul{margin:0;padding-left:18px}.card.alm li{margin:3px 0}.card.alm .who{font-weight:700}
+.atag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:8px;background:var(--red);color:#fff;font-size:12px;font-weight:700}
+.atag.service{background:#C98A12}
 .card{border-color:var(--line);box-shadow:0 1px 2px rgba(30,115,100,.06)}
 .card h2{color:var(--green);font-size:16px;font-weight:700}
 .card h2 span{color:var(--mute)}
@@ -164,6 +173,10 @@ input[type=checkbox]{accent-color:var(--green)}
   </section>
 
   <section id="vMain" class="hide">
+    <div class="card alm hide" id="cAlm" role="alert"><!-- 1.69 : alarmes de l'ECpvX qui arrêtent la batterie ou la FCR / aFRR -->
+      <h2 id="almTitle"></h2>
+      <div id="almList"></div>
+    </div>
     <div class="card hide" id="cMaj"><!-- 1.58 : mise à jour de tous les sites en un clic -->
       <h2>Mise à jour disponible</h2>
       <ul class="majl" id="majList"></ul>
@@ -401,10 +414,26 @@ const kw = v => v == null ? "–" : (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFix
 const kwh = v => (v >= 1000 ? (v / 1000).toFixed(2) + " MWh" : v.toFixed(0) + " kWh").replace(".", ",");
 const sel = () => view === "all" ? sites.filter(s => !s.off) : sites.filter(s => s.id === view);
 
+/* 1.69 : alarmes de l'ECpvX publiées par l'EMS (status.alarms, EMS 1.69 ou plus) : {level: "stop" | "service" | "ok", items: [{text, level}]} */
+function almOf(s){ const L = live[s.id], st = L && L.ok && L.data && L.data.status, a = st && st.alarms;
+  return a && (a.level === "stop" || a.level === "service") ? a : null; }
+function almTag(a){ return a ? ' <span class="atag ' + (a.level === "service" ? "service" : "") + '">' + (a.level === "stop" ? "batterie arrêtée" : "FCR / aFRR coupées") + "</span>" : ""; }
+function renderAlm(list){
+  const hit = list.map(s => [s, almOf(s)]).filter(x => x[1]);
+  $("cAlm").classList.toggle("hide", !hit.length); if (!hit.length) return;
+  const stop = hit.some(x => x[1].level === "stop");
+  $("cAlm").classList.toggle("service", !stop);
+  $("almTitle").textContent = stop ? "Alarme ECpvX : batterie arrêtée, FCR et aFRR coupées" : "Alarme ECpvX : FCR et aFRR coupées";
+  const many = sites.length > 1;
+  $("almList").innerHTML = hit.map(x => (many ? '<div class="who">' + esc(label(x[0])) + almTag(x[1]) + "</div>" : "") +
+    "<ul>" + (x[1].items || []).map(i => "<li>" + esc(i.text) + "</li>").join("") + "</ul>").join("");
+}
 function renderTabs(){
-  const dot = s => { const L = live[s.id]; return '<i class="dot ' + (!L ? "wait" : L.ok ? "" : "off") + '"></i>'; };
+  // point rouge : site injoignable, ou alarme ECpvX (Seb, 17.12.2026 : « met le point en rouge quand il y a une alarme »)
+  const dot = s => { const L = live[s.id]; return '<i class="dot ' + (!L ? "wait" : !L.ok || almOf(s) ? "off" : "") + '"></i>'; };
+  const alm = s => { const a = almOf(s); return a ? '<i class="alm ' + (a.level === "service" ? "service" : "") + '" title="' + (a.level === "stop" ? "Batterie arrêtée" : "FCR / aFRR coupées") + '" aria-label="Alarme ECpvX">!</i>' : ""; };
   $("tabs").innerHTML = (sites.length > 1 ? '<button class="tab" data-v="all" aria-current="' + (view === "all") + '">Tous</button>' : "") +
-    sites.map(s => '<button class="tab" data-v="' + s.id + '" aria-current="' + (view === s.id) + '">' + dot(s) + " " + esc(label(s)) + "</button>").join("");
+    sites.map(s => '<button class="tab" data-v="' + s.id + '" aria-current="' + (view === s.id) + '">' + dot(s) + " " + esc(label(s)) + alm(s) + "</button>").join("");
 }
 // --- mise à jour des sites (1.58) ------------------------------------------
 const majRes = {};   // id -> {t: texte, k: "ok" | "ko" | ""}
@@ -488,6 +517,7 @@ function render(){
   if (view !== "all" && !sites.some(s => s.id === view)) view = "all";
   renderTabs(); if (empty) return;
   const list = sel(), one = view !== "all" ? list[0] : null;
+  renderAlm(one ? [one] : sites);  // vue « Tous » : tous les sites, même décochés du total
   const a = one ? (vals(one) || {}) : aggregate(list);
   $("hsub").textContent = one ? label(one) : (list.length + " site" + (list.length > 1 ? "s" : "") + " au total");
   const g = a.grid, b = a.bat;
@@ -512,7 +542,7 @@ function render(){
   $("tb").innerHTML = sites.map(s => {
     const v = vals(s), ok = live[s.id] && live[s.id].ok;
     return '<tr data-v="' + s.id + '"><td><input type="checkbox" data-t="' + s.id + '"' + (s.off ? "" : " checked") + ' aria-label="Compter ' + esc(label(s)) + ' dans le total">' +
-      esc(label(s)) + (ok ? "" : ' <span class="warn">hors ligne</span>') + "</td><td>" + (v && ok ? kw(v.pv).replace(" kW", "") : "–") + "</td><td>" +
+      esc(label(s)) + (ok ? almTag(almOf(s)) : ' <span class="warn">hors ligne</span>') + "</td><td>" + (v && ok ? kw(v.pv).replace(" kW", "") : "–") + "</td><td>" +
       (v && ok ? kw(v.grid).replace(" kW", "") : "–") + "</td><td>" + (v && ok ? kw(v.bat).replace(" kW", "") : "–") + '</td><td class="opt">' +
       (v && ok && v.soc != null ? v.soc.toFixed(0) + " %" : "–") + "</td></tr>";
   }).join("");
@@ -787,7 +817,10 @@ function demoData(s){
   const d = DEMO.find(x => x.name === s.name) || DEMO[0], now = new Date(), m = now.getHours() * 60 + now.getMinutes();
   const rows = []; for (let i = 0; i <= m; i++) rows.push(demoProfile(d, i));
   const c = demoProfile(d, m + now.getSeconds() / 60);
-  return {status:{running:true, version:"1.57", update: s.majDone ? null : "1.58", site_name:d.name, battery_present:d.cap > 0, pv_present:true, capacity_kwh:d.cap,
+  const alarms = d.name === "Echallens" ? {level:"service", items:[{text:"Décharge bloquée par EClogic", level:"service"}]}
+    : d.name === "Grandson Borné-Nau" ? {level:"stop", items:[{text:"Arrêt d'urgence (EPO)", level:"stop"}, {text:"Batterie à l'arrêt (pas en marche)", level:"stop"}]}
+    : d.cap ? {level:"ok", items:[]} : null;
+  return {status:{running:true, version:"1.57", update: s.majDone ? null : "1.58", site_name:d.name, battery_present:d.cap > 0, pv_present:true, capacity_kwh:d.cap, alarms,
     state:{pv_kw:c[1], grid_kw:c[3], battery_kw:c[4], soc_pct: d.cap ? 40 + 30 * Math.sin(m / 300 + d.cap) : null}},
     day:{date: now.toDateString(), rows}};
 }

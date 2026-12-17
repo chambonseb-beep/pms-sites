@@ -415,8 +415,13 @@ const kwh = v => (v >= 1000 ? (v / 1000).toFixed(2) + " MWh" : v.toFixed(0) + " 
 const sel = () => view === "all" ? sites.filter(s => !s.off) : sites.filter(s => s.id === view);
 
 /* 1.69 : alarmes de l'ECpvX publiées par l'EMS (status.alarms, EMS 1.69 ou plus) : {level: "stop" | "service" | "ok", items: [{text, level}]} */
-function almOf(s){ const L = live[s.id], st = L && L.ok && L.data && L.data.status, a = st && st.alarms;
-  return a && (a.level === "stop" || a.level === "service") ? a : null; }
+// « ECGrid : compteur réseau absent » (6105 = 0) n'est pas bloquant (Seb, 17.12.2026) : ignoré aussi pour les EMS 1.69
+const ALM_IGNORE = /^ECGrid : compteur réseau absent/;
+function almOf(s){ const L = live[s.id], st = L && L.ok && L.data && L.data.status, a0 = st && st.alarms;
+  if (!a0) return null;
+  const items = (a0.items || []).filter(i => !ALM_IGNORE.test(i.text || ""));
+  const level = items.some(i => i.level === "stop") ? "stop" : items.length ? "service" : "ok";
+  return level === "ok" ? null : {level, items, service_active: a0.service_active}; }
 function almTag(a){ return a ? ' <span class="atag ' + (a.level === "service" ? "service" : "") + '">' + (a.level === "stop" ? "batterie arrêtée" : "FCR / aFRR coupées") + "</span>" : ""; }
 function renderAlm(list){
   const hit = list.map(s => [s, almOf(s)]).filter(x => x[1]);
@@ -819,6 +824,7 @@ function demoData(s){
   const c = demoProfile(d, m + now.getSeconds() / 60);
   const alarms = d.name === "Echallens" ? {level:"service", items:[{text:"Décharge bloquée par EClogic", level:"service"}]}
     : d.name === "Grandson Borné-Nau" ? {level:"stop", items:[{text:"Arrêt d'urgence (EPO)", level:"stop"}, {text:"Batterie à l'arrêt (pas en marche)", level:"stop"}]}
+    : d.name === "Spaeter Sins" ? {level:"service", items:[{text:"ECGrid : compteur réseau absent", level:"service"}]}  // publié par un EMS 1.69, ignoré
     : d.cap ? {level:"ok", items:[]} : null;
   return {status:{running:true, version:"1.57", update: s.majDone ? null : "1.58", site_name:d.name, battery_present:d.cap > 0, pv_present:true, capacity_kwh:d.cap, alarms,
     state:{pv_kw:c[1], grid_kw:c[3], battery_kw:c[4], soc_pct: d.cap ? 40 + 30 * Math.sin(m / 300 + d.cap) : null}},

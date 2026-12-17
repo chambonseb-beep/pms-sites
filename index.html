@@ -571,12 +571,13 @@ function drawChart(){
   const upSout = on("grid") ? true : svcOn ? false : null;
   let mots = "";
   if (upSout != null){
-    const ax = W - R - 8, fl = (y1, y2, col) => '<line x1="' + ax + '" x2="' + ax + '" y1="' + y1.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' + col + '" stroke-width="2"/>' +
-      '<path d="M' + (ax - 5) + " " + (y2 + (y2 < y1 ? 7 : -7)).toFixed(1) + "L" + ax + " " + y2.toFixed(1) + "L" + (ax + 5) + " " + (y2 + (y2 < y1 ? 7 : -7)).toFixed(1) + 'Z" fill="' + col + '"/>';
-    const w = (y, txt, col) => '<text class="sens" x="' + (ax - 9) + '" y="' + y.toFixed(1) + '" font-size="12" font-weight="600" fill="' + col + '" text-anchor="end" stroke="#fff" stroke-width="3" paint-order="stroke">' + txt + "</text>";
-    const S = ["soutiré", "#BC2749"], I = ["injecté", "#167A55"], hi = upSout ? S : I, lo = upSout ? I : S;
-    mots = fl(y0 - 6, T + 4, hi[1]) + w(T + 14, hi[0], hi[1]) + fl(y0 + 6, H - B - 4, lo[1]) + w(H - B - 6, lo[0], lo[1]) +
-      (on("grid") && svcOn ? '<text x="' + (ax - 9) + '" y="' + (T + 28) + '" font-size="10" fill="#6f7471" text-anchor="end" stroke="#fff" stroke-width="3" paint-order="stroke">FCR / aFRR : inverse</text>' : "");
+    const ax = W - R - 8, fl = (y1, y2, col) => '<line x1="' + ax + '" x2="' + ax + '" y1="' + y1.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' + col + '" stroke-width="1"/>' +
+      '<path d="M' + (ax - 3) + " " + (y2 + (y2 < y1 ? 5 : -5)).toFixed(1) + "L" + ax + " " + y2.toFixed(1) + "L" + (ax + 3) + " " + (y2 + (y2 < y1 ? 5 : -5)).toFixed(1) + '" fill="none" stroke="' + col + '" stroke-width="1"/>';
+    const w = (y, txt, col) => '<text class="sens" x="' + (ax - 9) + '" y="' + y.toFixed(1) + '" font-size="11" fill="' + col + '" text-anchor="end" stroke="#fff" stroke-width="3" paint-order="stroke">' + txt + "</text>";
+    const S = ["soutiré", "#9a8f93"], I = ["injecté", "#8a9a93"], hi = upSout ? S : I, lo = upSout ? I : S;
+    // discrètes (Seb : « plus discret les flèches ») : courtes, fines, grises, dans les coins à droite
+    mots = fl(T + 20, T + 3, hi[1]) + w(T + 12, hi[0], hi[1]) + fl(H - B - 20, H - B - 3, lo[1]) + w(H - B - 6, lo[0], lo[1]) +
+      (on("grid") && svcOn ? '<text x="' + (ax - 9) + '" y="' + (T + 25) + '" font-size="9" fill="#9a9f9c" text-anchor="end" stroke="#fff" stroke-width="3" paint-order="stroke">FCR / aFRR : inverse</text>' : "");
   }
   s.innerHTML = g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0 + '" y2="' + y0 + '" stroke="#8FB9AF"/>' +
     (on("pv") ? '<path d="' + area(1, 1) + '" fill="#F3CA7E" fill-opacity=".55"/><path d="' + path(1, 1) + '" fill="none" stroke="#e0a526" stroke-width="1.5"/>' : "") +

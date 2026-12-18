@@ -659,15 +659,19 @@ const mwSaisi = s => revCfg.mw[s.id] || (s.demo ? ({demo2:{fcr:0.1, up:0, dn:0},
 /* 1.66 (Seb : « récupère les puissances engagées depuis l'ECGrid, pas que je les rentre manuellement ») : MW lus sur
    l'ECGrid du site (EMS 1.66 : svc_now). Pour les jours sans historique : moyenne des jours enregistrés, sinon la
    réservation du moment. Sans ECGrid : MW saisis ici, et seuil d'activation aFRR. */
+/* Seb (18.12.2026) : « quand il y a de la FCR il n'y a que de la FCR ». Un bloc de 4 h où l'ECGrid annonce de la FCR
+   réservée ne compte aucune aFRR, ni capacité ni énergie, même si l'ECGrid annonce aussi une réservation aFRR. */
+const FCR_MIN_KW = 1;
 function ecgridOf(s){
   const L = live[s.id], st = L && L.data && L.data.status;
   if (s.demo && s.id === "demo0") return {fcr:0.2, up:0.15, dn:0.15, now:true};
   const days = L && L.svc ? Object.values(L.svc).filter(v => v.src === "ecgrid" && Array.isArray(v.b)) : [];
   if (days.length){ const a = [0, 0, 0]; let n = 0;
-    for (const v of days) for (const x of v.b) if (x){ a[0] += x[0] || 0; a[1] += x[1] || 0; a[2] += x[2] || 0; n++; }
+    for (const v of days) for (const x of v.b) if (x){ const f = (x[0] || 0) >= FCR_MIN_KW; a[0] += x[0] || 0; a[1] += f ? 0 : x[1] || 0; a[2] += f ? 0 : x[2] || 0; n++; }
     if (n) return {fcr: a[0] / n / 1000, up: a[1] / n / 1000, dn: a[2] / n / 1000, now:false}; }
   const v = st && st.svc_now;
-  if (v) return {fcr: (v.fcr_kw || 0) / 1000, up: (v.afrr_up_kw || 0) / 1000, dn: (v.afrr_down_kw || 0) / 1000, now:true};
+  if (v){ const f = (v.fcr_kw || 0) >= FCR_MIN_KW;
+    return {fcr: (v.fcr_kw || 0) / 1000, up: f ? 0 : (v.afrr_up_kw || 0) / 1000, dn: f ? 0 : (v.afrr_down_kw || 0) / 1000, now:true}; }
   return null;
 }
 const mwOf = s => ecgridOf(s) || mwSaisi(s);
@@ -690,10 +694,17 @@ function revDay(s, d, m, k){
   if (reserved){
     // b : 6 blocs [FCR kW, aFRR+ kW, aFRR− kW] réservés en moyenne ; eu / ed : kWh aFRR délivrés (+ décharge, − charge)
     let fcr = 0, up = 0, dn = 0;
+    // FCR prioritaire (FCR_MIN_KW) : pas de capacité aFRR dans un bloc où la FCR est réservée. L'énergie aFRR n'est connue
+    // qu'à la journée : seule la part des blocs aFRR sans FCR est gardée (0 quand la FCR couvre tous les blocs aFRR).
+    let nA = 0, nLibre = 0, nX = 0, nXLibre = 0;
     real.b.forEach((x, i) => { if (!x) return; fcr += (x[0] || 0) / 1000 * (m.fcrB ? m.fcrB[i] || 0 : (m.fcr || 0) / 6);
+      const f = (x[0] || 0) >= FCR_MIN_KW, a = (x[1] || 0) + (x[2] || 0) > 0; nX++; if (!f) nXLibre++;
+      if (a){ nA++; if (!f) nLibre++; }
+      if (f) return;
       up += (x[1] || 0) / 1000 * (m.capUp || 0) / 6; dn += (x[2] || 0) / 1000 * (m.capDn || 0) / 6; });
+    const part = nA ? nLibre / nA : nX ? nXLibre / nX : 1;
     const eur = (market.offreEurMWh || 500) * (m.fx || 0.93) / 1000;
-    return {fcr: fcr * k.f, cap: (up + dn) * k.a, ene: ((real.eu || 0) + (real.ed || 0)) * eur * k.a, real: true};
+    return {fcr: fcr * k.f, cap: (up + dn) * k.a, ene: ((real.eu || 0) + (real.ed || 0)) * part * eur * k.a, real: true};
   }
   return {fcr: (mw.fcr || 0) * (m.fcr || 0) * k.f, cap: ((mw.up || 0) * (m.capUp || 0) + (mw.dn || 0) * (m.capDn || 0)) * k.a,
     ene: m.eneUp == null ? null : ((mw.up || 0) * m.eneUp + (mw.dn || 0) * (m.eneDn || 0)) * k.a, real: false};

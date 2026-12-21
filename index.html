@@ -143,6 +143,9 @@ tbody tr:nth-child(even){background:var(--mintl)}
 .warn,.danger{color:var(--red)}
 input[type=checkbox]{accent-color:var(--green)}
 .majl .ko{color:var(--red)}
+.btn.alert{border-color:var(--red);color:var(--red);font-weight:600}
+.aggl{list-style:none;margin:0;padding:0}
+.aggl li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -176,6 +179,11 @@ input[type=checkbox]{accent-color:var(--green)}
     <div class="card alm hide" id="cAlm" role="alert"><!-- 1.69 : alarmes de l'ECpvX qui arrêtent la batterie ou la FCR / aFRR -->
       <h2 id="almTitle"></h2>
       <div id="almList"></div>
+    </div>
+    <div class="card hide" id="cAgg"><!-- 21.12.2026 : mail type à l'agrégateur quand un site a un problème -->
+      <h2>Prévenir l'agrégateur</h2>
+      <ul class="aggl" id="aggList"></ul>
+      <p class="note">Ouvre un mail prêt à envoyer (site injoignable, problème en cours). Rien ne part sans toi.</p>
     </div>
     <div class="card hide" id="cMaj"><!-- 1.58 : mise à jour de tous les sites en un clic -->
       <h2>Mise à jour disponible</h2>
@@ -224,8 +232,9 @@ input[type=checkbox]{accent-color:var(--green)}
       <p class="note">Réseau positif = soutirage, négatif = injection. Batterie positive = décharge. Puissances en kW.</p>
     </div>
     <div class="card hide" id="cOpen">
-      <div class="row"><a class="btn" id="aOpen" href="#" target="_blank" rel="noopener">Ouvrir l'interface du site</a></div>
-      <p class="note">Le mode expert du site garde son mot de passe : cette app ne fait que lire.</p>
+      <div class="row"><a class="btn" id="aOpen" href="#" target="_blank" rel="noopener">Ouvrir l'interface du site</a><a class="btn hide" id="aAgg" href="#">Mail à l'agrégateur</a></div>
+      <p class="note" id="openNote">Le mode expert du site garde son mot de passe : cette app ne fait que lire.</p>
+      <p class="note" id="aggNote"></p>
     </div>
   </section>
 
@@ -242,6 +251,14 @@ input[type=checkbox]{accent-color:var(--green)}
         <input type="url" id="iUrl" required placeholder="https://…" autocomplete="off" autocapitalize="off">
         <label class="f" for="iName">Nom (facultatif, sinon le nom réglé dans le site)</label>
         <input type="text" id="iName" autocomplete="off">
+        <label class="f" for="iAgg">Agrégateur à prévenir si le site a un problème</label>
+        <select id="iAgg"><option value="">Aucun</option></select>
+        <div id="aggOther" class="hide">
+          <label class="f" for="iAggName">Nom de l'agrégateur</label>
+          <input type="text" id="iAggName" autocomplete="off">
+          <label class="f" for="iAggTo">Adresse(s) mail (séparées par une virgule)</label>
+          <input type="text" id="iAggTo" autocomplete="off" autocapitalize="off" inputmode="email" placeholder="nom@exemple.ch">
+        </div>
         <div class="row" style="margin-top:12px">
           <button class="primary" type="submit" id="bSave">Ajouter</button>
           <button type="button" id="bTest">Tester</button>
@@ -252,7 +269,7 @@ input[type=checkbox]{accent-color:var(--green)}
     </div>
     <div class="card">
       <h2>Passer à un autre téléphone</h2>
-      <p class="note" style="margin-top:0">Copie les sites et tous les réglages de l'app (MW engagés, seuils aFRR, frais, courbes masquées). L'historique reste dans chaque EMS : l'autre téléphone le relit tout seul. Les mots de passe et le verrou Face ID ne partent pas : à régler sur le nouveau téléphone.</p>
+      <p class="note" style="margin-top:0">Copie les sites et tous les réglages de l'app (MW engagés, seuils aFRR, agrégateurs, frais, courbes masquées). L'historique reste dans chaque EMS : l'autre téléphone le relit tout seul. Les mots de passe et le verrou Face ID ne partent pas : à régler sur le nouveau téléphone.</p>
       <div class="row"><button id="bExport">Copier sites et réglages</button><button id="bShare" class="hide">Partager…</button></div>
       <label class="f" for="iImport">Coller le texte reçu</label>
       <textarea id="iImport" autocomplete="off"></textarea>
@@ -312,6 +329,49 @@ const newId = () => Math.random().toString(36).slice(2, 9);
 // 1.61 : les mots de passe d'un site (pw, adm) ne sont gardés que dans la liste CHIFFRÉE (verrou avec PRF) ;
 // jamais dans une liste en clair, ni dans la liste copiée.
 const noPw = l => l.map(s => { const c = Object.assign({}, s); delete c.pw; delete c.adm; return c; });
+// --- agrégateur à prévenir (Seb, 21.12.2026) ------------------------------
+/* « Rajouter un bouton pour envoyer un mail type à l'agrégateur si le site a un problème. Le mail devra indiquer que le
+   site n'est plus joignable et a un problème. Permet de paramétrer les adresses en fonction des sites. »
+   s.agg = {name, to} (to : adresses séparées par des virgules) ; s.agg absent = choisi d'après le nom du site. */
+const AGGS = [
+  {id:"axpo", name:"_AXTA-Flex-Pooling (Axpo)", to:"flex-pooling@axpo.com", match:/born|nau|echallens/i},
+  {id:"vgt", name:"VGT | SDL Support", to:"sdl-support@vgt.energy", match:/sogedi/i}];
+const aggMails = t => String(t || "").split(/[,;\s]+/).map(x => x.trim()).filter(x => /^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/.test(x));
+function aggGuess(name){ const a = AGGS.find(x => x.match.test(name || "")); return a ? {name:a.name, to:a.to} : null; }
+function aggOf(s){ const a = s.agg === undefined ? aggGuess(label(s)) : s.agg;
+  return a && aggMails(a.to).length ? {name: a.name || aggMails(a.to)[0], to: aggMails(a.to)} : null; }
+function cleanAgg(a){ return a && typeof a === "object" ? {name:String(a.name || "").slice(0, 60), to:aggMails(a.to).join(", ").slice(0, 300)} : undefined; }
+const dt = t => new Date(t).toLocaleString("fr-CH", {day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit"});
+function siteTrouble(s){ const L = live[s.id]; return L ? (!L.ok ? "off" : almOf(s) ? "alm" : "") : ""; }
+function aggMail(s){
+  const a = aggOf(s); if (!a) return "";
+  const L = live[s.id] || {}, name = label(s), now = Date.now();
+  let since = "";
+  if (L.at && !L.ok) since = dt(L.at);
+  else if (!L.ok && L.day && L.day.date && L.lastMin >= 0){ const d = new Date(); d.setHours(0, L.lastMin, 0, 0); since = dt(d); }
+  const al = almOf(s);
+  const body = ["Bonjour,", "",
+    "Le site " + name + " n'est plus joignable" + (since ? " depuis le " + since : "") + " et présente un problème" + " (constaté le " + dt(now) + ").",
+    ...(al ? ["", "Alarme de l'onduleur batterie (ECpvX) :", ...(al.items || []).map(i => "- " + i.text)] : []),
+    "", "La disponibilité de la batterie pour les services système (FCR / aFRR) n'est pas garantie tant que le problème n'est pas résolu. Merci d'en tenir compte.",
+    "Nous recherchons la cause et vous informons dès que le site est de nouveau disponible.",
+    "", "Meilleures salutations"].join("\r\n");
+  const subj = "Site " + name + " : injoignable, problème en cours";
+  return "mailto:" + a.to.map(x => encodeURIComponent(x).replace("%40", "@")).join(",") + "?subject=" + encodeURIComponent(subj) + "&body=" + encodeURIComponent(body);
+}
+function renderAgg(one){
+  // vue d'un site : bouton toujours là si un agrégateur est réglé, en rouge si le site a un problème
+  const a = one && aggOf(one), tr = one ? siteTrouble(one) : "";
+  $("aAgg").classList.toggle("hide", !a); $("aAgg").classList.toggle("alert", !!tr);
+  if (a) $("aAgg").href = aggMail(one);
+  $("aggNote").textContent = one ? (a ? "Mail à " + a.name + " (" + a.to.join(", ") + ") : site injoignable, problème en cours. Il s'ouvre dans ta messagerie, rien ne part sans toi."
+    : "Aucun agrégateur réglé pour ce site : Sites > Modifier.") : "";
+  // vue « Tous » : sites injoignables ou en alarme, avec un agrégateur
+  const hit = one ? [] : sites.filter(s => siteTrouble(s) && aggOf(s));
+  $("cAgg").classList.toggle("hide", !hit.length);
+  $("aggList").innerHTML = hit.map(s => '<li><span>' + esc(label(s)) + ' <span class="warn">' + (siteTrouble(s) === "off" ? "injoignable" : "alarme") + "</span></span>" +
+    '<a class="btn alert" href="' + esc(aggMail(s)) + '">Mail à ' + esc(aggOf(s).name) + "</a></li>").join("");
+}
 const canKeepPw = () => !!(lock && lock.prf && cryptoKey);
 function save(){
   if (!demo) plain = sites;
@@ -551,8 +611,10 @@ function render(){
       (v && ok ? kw(v.grid).replace(" kW", "") : "–") + "</td><td>" + (v && ok ? kw(v.bat).replace(" kW", "") : "–") + '</td><td class="opt">' +
       (v && ok && v.soc != null ? v.soc.toFixed(0) + " %" : "–") + "</td></tr>";
   }).join("");
-  $("cOpen").classList.toggle("hide", !one || demo);
+  $("cOpen").classList.toggle("hide", !one);
+  $("aOpen").classList.toggle("hide", demo); $("openNote").classList.toggle("hide", demo);
   if (one) $("aOpen").href = one.url;
+  renderAgg(one);
   // seuil aFRR tracé sur le graphe du jour (vue d'un site sans ECGrid)
   seuilTrace = one ? seuilCourbe(one) : null;
   rows = dayOf(list); drawChart(); renderRev();
@@ -854,16 +916,29 @@ function showManage(on){
 }
 function renderList(){
   $("noSites").classList.toggle("hide", sites.length > 0);
-  $("siteList").innerHTML = sites.map((s, i) => '<li><span class="nm">' + esc(label(s)) + "<small>" + esc(s.url) + '</small></span>' +
+  $("siteList").innerHTML = sites.map((s, i) => '<li><span class="nm">' + esc(label(s)) + "<small>" + esc(s.url) + "</small><small class=\"agg\">Agrégateur : " + (aggOf(s) ? esc(aggOf(s).name) + " · " + esc(aggOf(s).to.join(", ")) : "aucun") + '</small></span>' +
     '<button data-up="' + i + '" aria-label="Monter"' + (i ? "" : " disabled") + '>↑</button><button data-ed="' + i + '">Modifier</button><button class="danger" data-del="' + i + '">Retirer</button></li>').join("");
   $("iEvery").value = String(every);
 }
-function resetForm(){ editing = null; $("fSite").reset(); $("formTitle").textContent = "Ajouter un site"; $("bSave").textContent = "Ajouter"; $("bCancelEdit").classList.add("hide"); $("testOut").textContent = ""; }
+$("iAgg").innerHTML = '<option value="">Aucun</option>' + AGGS.map(a => '<option value="' + a.id + '">' + esc(a.name) + " · " + esc(a.to) + "</option>").join("") + '<option value="autre">Autre…</option>';
+let aggTouched = false;
+function aggForm(a){ const p = a && AGGS.find(x => x.to === aggMails(a.to).join(", ") && (!a.name || x.name === a.name));
+  $("iAgg").value = !a || !aggMails(a.to).length ? "" : p ? p.id : "autre";
+  $("iAggName").value = a && !p ? a.name || "" : ""; $("iAggTo").value = a && !p ? aggMails(a.to).join(", ") : "";
+  $("aggOther").classList.toggle("hide", $("iAgg").value !== "autre"); }
+function aggFromForm(){ const v = $("iAgg").value, p = AGGS.find(x => x.id === v);
+  if (p) return {name:p.name, to:p.to};
+  if (v === "autre") return cleanAgg({name:$("iAggName").value.trim(), to:$("iAggTo").value});
+  return {name:"", to:""}; }
+$("iAgg").onchange = () => { aggTouched = true; $("aggOther").classList.toggle("hide", $("iAgg").value !== "autre"); };
+$("iName").addEventListener("input", () => { if (!aggTouched && !editing) aggForm(aggGuess($("iName").value)); });
+function resetForm(){ editing = null; $("fSite").reset(); aggTouched = false; aggForm(null); $("formTitle").textContent = "Ajouter un site"; $("bSave").textContent = "Ajouter"; $("bCancelEdit").classList.add("hide"); $("testOut").textContent = ""; }
 async function testUrl(){
   const url = baseOf($("iUrl").value); const out = $("testOut");
   if (!url){ out.textContent = "Adresse pas valable."; return null; }
   out.textContent = "Lecture de " + url + "api/public …";
   const s = {id:"test", url}; delete live.test; await fetchSite(s); const L = live.test; delete live.test;
+  if (L.ok && !aggTouched && !editing && !$("iName").value.trim()) aggForm(aggGuess(L.data.status.site_name));
   if (L.ok){ const st = L.data.status; out.textContent = "OK : " + (st.site_name || "site sans nom") + (st.running ? ", EMS en marche." : ", EMS arrêté."); return st; }
   out.textContent = "Échec : " + L.err; return null;
 }
@@ -874,8 +949,10 @@ $("fSite").onsubmit = async ev => {
   if (location.protocol === "https:" && url.startsWith("http:")){ $("testOut").textContent = "Une adresse http:// ne peut pas être lue depuis une page https:// (lien RMS Connect en https:// à utiliser)."; return; }
   const name = $("iName").value.trim().slice(0, 40);
   if (demo) leaveDemo();
-  if (editing){ Object.assign(editing, {url, name}); delete live[editing.id]; }
-  else sites.push({id:newId(), url, name, off:false});
+  if ($("iAgg").value === "autre" && !aggMails($("iAggTo").value).length){ $("testOut").textContent = "Adresse mail de l'agrégateur pas valable."; return; }
+  const agg = aggFromForm();
+  if (editing){ Object.assign(editing, {url, name, agg}); delete live[editing.id]; }
+  else sites.push({id:newId(), url, name, off:false, agg});
   save(); resetForm(); renderList(); tick();
 };
 $("bCancelEdit").onclick = resetForm;
@@ -885,7 +962,7 @@ $("siteList").onclick = ev => {
     if (b.dataset.sure){ sites.splice(+b.dataset.del, 1); delete live[s.id]; save(); renderList(); }
     else { b.dataset.sure = "1"; b.textContent = "Sûr ?"; } }
   if (b.dataset.up != null){ const i = +b.dataset.up; [sites[i - 1], sites[i]] = [sites[i], sites[i - 1]]; save(); renderList(); }
-  if (b.dataset.ed != null){ editing = sites[+b.dataset.ed]; $("iUrl").value = editing.url; $("iName").value = editing.name || "";
+  if (b.dataset.ed != null){ editing = sites[+b.dataset.ed]; $("iUrl").value = editing.url; $("iName").value = editing.name || ""; aggTouched = true; aggForm(aggOf(editing) ? {name:aggOf(editing).name, to:aggOf(editing).to.join(", ")} : null);
     $("formTitle").textContent = "Modifier « " + label(editing) + " »"; $("bSave").textContent = "Enregistrer"; $("bCancelEdit").classList.remove("hide"); $("iUrl").focus(); }
 };
 $("iEvery").onchange = () => { every = +$("iEvery").value; store.set("every", every); restart(); };
@@ -897,7 +974,7 @@ $("iEvery").onchange = () => { every = +$("iEvery").value; store.set("every", ev
 function exportText(){
   const list = sites.filter(s => !s.demo), seuil = revCfg.seuil || {};
   return JSON.stringify({pms:"sites", v:2, sites: list.map(s => { const o = {url:s.url, name:s.name || ""};
-      if (s.off) o.off = true; if (revCfg.mw[s.id]) o.mw = revCfg.mw[s.id]; if (seuil[s.id] != null) o.seuil = seuil[s.id]; return o; }),
+      if (s.off) o.off = true; if (revCfg.mw[s.id]) o.mw = revCfg.mw[s.id]; if (seuil[s.id] != null) o.seuil = seuil[s.id]; if (s.agg !== undefined) o.agg = s.agg; return o; }),
     reglages: {revenus: {n: revCfg.n, fF: revCfg.fF, fA: revCfg.fA}, courbesOff: [...curveOff], every}});
 }
 $("bExport").onclick = async () => {
@@ -918,7 +995,7 @@ $("bImport").onclick = () => {
     const num = v => { const x = parseFloat(v); return isFinite(x) && x >= 0 ? x : null; };
     const mw = {}, seuil = {}, n = [];
     for (const x of l){ const u = baseOf(x && x.url); if (!u) continue; const id = newId();
-      n.push({id, url:u, name:String(x.name || "").slice(0, 40), off: !!x.off});
+      const o = {id, url:u, name:String(x.name || "").slice(0, 40), off: !!x.off}; if (cleanAgg(x.agg)) o.agg = cleanAgg(x.agg); n.push(o);
       if (x.mw && typeof x.mw === "object"){ const m = {}; for (const k of ["fcr", "up", "dn"]) if (num(x.mw[k]) != null) m[k] = num(x.mw[k]); mw[id] = m; }
       if (num(x.seuil) != null) seuil[id] = num(x.seuil); }
     if (!n.length) throw 0;
@@ -931,7 +1008,7 @@ $("bImport").onclick = () => {
     if (Array.isArray(g.courbesOff)){ curveOff = new Set(g.courbesOff.map(String)); store.set("courbesOff", [...curveOff]); }
     if ([5, 10, 30, 60].includes(g.every)){ every = g.every; store.set("every", every); $("iEvery").value = String(every); restart(); }
     save(); renderList(); tick();
-    $("ioOut").textContent = n.length + " site(s) importé(s)" + (Array.isArray(raw) ? "." : ", avec leurs réglages (MW, seuils, revenus, courbes).") +
+    $("ioOut").textContent = n.length + " site(s) importé(s)" + (Array.isArray(raw) ? "." : ", avec leurs réglages (MW, seuils, agrégateurs, revenus, courbes).") +
       " Les mots de passe et le verrou Face ID se règlent sur ce téléphone.";
     $("iImport").value = "";
   }catch(e){ $("ioOut").textContent = "Texte pas reconnu : colle le texte copié tel quel."; }

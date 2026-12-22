@@ -126,6 +126,8 @@ button:focus-visible,.btn:focus-visible,input:focus-visible{outline-color:var(--
 .card.alm ul{margin:0;padding-left:18px}.card.alm li{margin:3px 0}.card.alm .who{font-weight:700}
 .atag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:8px;background:var(--red);color:#fff;font-size:12px;font-weight:700}
 .atag.service{background:#C98A12}
+.card.alm .who{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.card.alm .who button,.almAck button{min-height:32px;padding:0 10px;font-size:14px;margin-left:auto}
+.almAck{display:flex;align-items:center;gap:8px;margin:0 0 12px;color:var(--mute);font-size:14px}.almAck.hide{display:none}
 .card{border-color:var(--line);box-shadow:0 1px 2px rgba(30,115,100,.06)}
 .card h2{color:var(--green);font-size:16px;font-weight:700}
 .card h2 span{color:var(--mute)}
@@ -180,6 +182,7 @@ input[type=checkbox]{accent-color:var(--green)}
       <h2 id="almTitle"></h2>
       <div id="almList"></div>
     </div>
+    <p class="almAck hide" id="almAck"><!-- 22.12.2026 : alarmes acquittées sur l'écran « Tous » --><span id="almAckTxt"></span><button id="bAlmShow">Réafficher</button></p>
     <div class="card hide" id="cAgg"><!-- 21.12.2026 : mail type à l'agrégateur quand un site a un problème -->
       <h2>Prévenir l'agrégateur</h2>
       <ul class="aggl" id="aggList"></ul>
@@ -483,14 +486,28 @@ function almOf(s){ const L = live[s.id], st = L && L.ok && L.data && L.data.stat
   const level = items.some(i => i.level === "stop") ? "stop" : items.length ? "service" : "ok";
   return level === "ok" ? null : {level, items, service_active: a0.service_active}; }
 function almTag(a){ return a ? ' <span class="atag ' + (a.level === "service" ? "service" : "") + '">' + (a.level === "stop" ? "batterie arrêtée" : "FCR / aFRR coupées") + "</span>" : ""; }
-function renderAlm(list){
-  const hit = list.map(s => [s, almOf(s)]).filter(x => x[1]);
+/* 22.12.2026 (Seb : « acquitter l'alarme sur l'écran Tous pour qu'elle ne s'affiche plus ») : acquittement par site, gardé dans le téléphone.
+   L'alarme revient si son contenu change (nouvelle ligne) ou si elle disparaît puis réapparaît. Le « ! » de l'onglet et la vue du site restent. */
+let almAck = store.get("almAck", {});
+const almSig = a => (a.items || []).map(i => i.text || "").sort().join("|");
+function almAcked(s, a){ return !!a && almAck[s.id] === almSig(a); }
+function almPrune(){ let ch = false;
+  for (const s of sites){ const L = live[s.id]; if (!(s.id in almAck) || !L || !L.ok) continue;
+    const a = almOf(s); if (!a || almAck[s.id] !== almSig(a)){ delete almAck[s.id]; ch = true; } }
+  if (ch) store.set("almAck", almAck); }
+function renderAlm(list, all){
+  almPrune();
+  const hit0 = list.map(s => [s, almOf(s)]).filter(x => x[1]);
+  const hit = all ? hit0.filter(x => !almAcked(x[0], x[1])) : hit0, acked = hit0.length - hit.length;
+  $("almAck").classList.toggle("hide", !acked);
+  $("almAckTxt").textContent = acked === 1 ? "1 alarme acquittée masquée." : acked + " alarmes acquittées masquées.";
   $("cAlm").classList.toggle("hide", !hit.length); if (!hit.length) return;
   const stop = hit.some(x => x[1].level === "stop");
   $("cAlm").classList.toggle("service", !stop);
   $("almTitle").textContent = stop ? "Alarme ECpvX : batterie arrêtée, FCR et aFRR coupées" : "Alarme ECpvX : FCR et aFRR coupées";
   const many = sites.length > 1;
-  $("almList").innerHTML = hit.map(x => (many ? '<div class="who">' + esc(label(x[0])) + almTag(x[1]) + "</div>" : "") +
+  $("almList").innerHTML = hit.map(x => (many ? '<div class="who"><span>' + esc(label(x[0])) + almTag(x[1]) + "</span>" +
+      (all ? '<button data-ack="' + esc(x[0].id) + '" title="Ne plus l\'afficher sur l\'écran Tous tant qu\'elle ne change pas">Acquitter</button>' : "") + "</div>" : "") +
     "<ul>" + (x[1].items || []).map(i => "<li>" + esc(i.text) + "</li>").join("") + "</ul>").join("");
 }
 function renderTabs(){
@@ -582,7 +599,7 @@ function render(){
   if (view !== "all" && !sites.some(s => s.id === view)) view = "all";
   renderTabs(); if (empty) return;
   const list = sel(), one = view !== "all" ? list[0] : null;
-  renderAlm(one ? [one] : sites);  // vue « Tous » : tous les sites, même décochés du total
+  renderAlm(one ? [one] : sites, !one);  // vue « Tous » : tous les sites, même décochés du total
   const a = one ? (vals(one) || {}) : aggregate(list);
   $("hsub").textContent = one ? label(one) : (list.length + " site" + (list.length > 1 ? "s" : "") + " au total");
   const g = a.grid, b = a.bat;
@@ -1015,6 +1032,10 @@ $("bImport").onclick = () => {
 };
 function startDemo(){ demo = true; store.set("demo", true); sites = DEMO.map((d, i) => ({id:"demo" + i, url:"https://demo/", name:d.name, off:false, demo:true})); view = "all"; tick(); render(); }
 $("bDemo").onclick = startDemo;
+$("almList").onclick = ev => { const b = ev.target.closest("button[data-ack]"); if (!b) return;
+  const s = sites.find(x => String(x.id) === b.dataset.ack), a = s && almOf(s); if (!a) return;
+  almAck[s.id] = almSig(a); store.set("almAck", almAck); render(); };
+$("bAlmShow").onclick = () => { almAck = {}; store.set("almAck", almAck); render(); };
 $("bMaj").onclick = majGo; $("bMajNo").onclick = majNo;
 function leaveDemo(){ demo = false; store.set("demo", false); sites = plain; editing = null; Object.keys(live).forEach(k => delete live[k]); }
 $("bDemoOff").onclick = () => { leaveDemo(); renderList(); $("bDemoOff").classList.add("hide"); tick(); };

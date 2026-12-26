@@ -294,6 +294,13 @@ label.chk{display:flex;align-items:center;gap:8px;margin:4px 0}
       <label class="chk"><input type="checkbox" id="iNotifSound" checked> Avec un son</label>
       <div class="row" style="margin-top:8px"><button id="bNotifOn" class="primary">Activer les notifications</button><button id="bNotifOff" class="danger hide">Désactiver</button><button id="bNotifTest" class="hide">Essayer</button></div>
       <p class="note" id="notifMsg"></p>
+      <div style="border-top:1px solid var(--line);margin-top:12px"><!-- 26.12.2026 : push app fermée, envoyé par chaque EMS (1.72) -->
+        <h3 style="margin:10px 0 4px;font-size:16px">Même app fermée (push)</h3>
+        <p class="note" id="pushState" style="margin-top:0"></p>
+        <div class="row" style="margin-top:8px"><button id="bPushOn" class="primary">Activer le push</button><button id="bPushTest" class="hide">Essayer le push</button><button id="bPushOff" class="hide danger">Arrêter le push</button></div>
+        <ul class="note aggl" id="pushList"></ul>
+        <p class="note" id="pushMsg"></p>
+      </div>
     </div>
     <div class="card">
       <h2>Rafraîchissement</h2>
@@ -553,7 +560,8 @@ async function getReg(){ if (swReg) return swReg; if (!("serviceWorker" in navig
   try{ swReg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 3000))]); }catch(e){} return swReg; }
 async function notify(title, body, tag){
   let shown = false;
-  if (window.Notification && Notification.permission === "granted"){
+  // push actif et app à l'écran : l'EMS envoie déjà la notification (même étiquette alm-<site>), ici bandeau et son seulement
+  if (window.Notification && Notification.permission === "granted" && !(pushOn() && !document.hidden && tag !== "essai")){
     const opt = {body, tag, renotify: true, icon: "apple-touch-icon.png", badge: "apple-touch-icon.png", requireInteraction: true};
     try{ const r = await getReg(); if (r){ await r.showNotification(title, opt); shown = true; } }catch(e){}
     if (!shown) try{ new Notification(title, opt); shown = true; }catch(e){} // Android / PC sans service worker
@@ -602,6 +610,91 @@ $("bNotifOff").onclick = () => { notif = {on: false, sound: $("iNotifSound").che
   $("notifMsg").textContent = "Notifications désactivées."; notifText(); };
 $("iNotifSound").onchange = () => { notif = Object.assign({on: false}, notif, {sound: $("iNotifSound").checked}); store.set("notif", notif); if (notif.sound) beep(); };
 $("bNotifTest").onclick = () => { unlockAudio(); notify("Essai : alarme Cockpit BESS", "Voici à quoi ressemble une alarme.", "essai"); $("notifMsg").textContent = "Essai envoyé."; };
+/* Push app fermée (26.12.2026, Seb : « Notification push », choix « EMS 1.72 ») : le téléphone s'abonne (Web Push, clé VAPID
+   gardée dans le téléphone, pmsSites.vapid) et s'inscrit auprès de chaque EMS (POST /api/push, EMS 1.72 ou plus) ; c'est
+   l'EMS du routeur qui envoie la notification quand une alarme apparaît, change ou se termine. Inscription refaite toute
+   seule pour un site ajouté ou mis à jour plus tard (au plus une tentative toutes les 10 min par site). */
+let pushCfg = store.get("push", null);           // {on}
+let pushReg = store.get("pushReg", {});          // id site -> endpoint inscrit
+const pushTry = {}, pushRes = {};                // id site -> instant de la dernière tentative / texte du résultat
+const PUSH_MIN = [1, 72];
+const pushOk = () => "serviceWorker" in navigator && "PushManager" in window && !!window.Notification;
+const pushOn = () => !!(pushCfg && pushCfg.on);
+const verOf = s => { const L = live[s.id], v = L && L.ok && L.data && L.data.status && L.data.status.version; return v ? String(v).split(".").map(Number) : null; };
+const verOk = v => !!v && (v[0] > PUSH_MIN[0] || (v[0] === PUSH_MIN[0] && (v[1] || 0) >= PUSH_MIN[1]));
+async function vapidKey(){
+  let j = store.get("vapid", null);
+  if (!j){ const k = await crypto.subtle.generateKey({name: "ECDSA", namedCurve: "P-256"}, true, ["sign"]);
+    const x = await crypto.subtle.exportKey("jwk", k.privateKey); j = {kty: x.kty, crv: x.crv, d: x.d, x: x.x, y: x.y}; store.set("vapid", j); }
+  const ub = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4)), c => c.charCodeAt(0));
+  const pub = new Uint8Array(65); pub[0] = 4; pub.set(ub(j.x), 1); pub.set(ub(j.y), 33);
+  return {d: j.d, pub};
+}
+async function pushSub(make){
+  const r = await getReg(); if (!r) throw new Error("service worker indisponible");
+  const k = await vapidKey(); let sub = await r.pushManager.getSubscription();
+  if (sub && sub.options && sub.options.applicationServerKey){
+    const a = new Uint8Array(sub.options.applicationServerKey); if (a.length !== 65 || a.some((v, i) => v !== k.pub[i])){ await sub.unsubscribe(); sub = null; } }
+  if (!sub && make) sub = await r.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: k.pub});
+  return {sub, k};
+}
+async function pushPost(s, body){
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+  try{ const r = await fetch(s.url + "api/push", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), credentials: "omit", cache: "no-store", signal: ctl.signal});
+    let j = {}; try{ j = await r.json(); }catch(e){}
+    if (r.status === 404 || r.status === 405 || r.status === 401) throw new Error("EMS 1.72 ou plus récent nécessaire");
+    if (!r.ok || !j.ok) throw new Error(j.error || "réponse " + r.status);
+    return j;
+  }catch(e){ throw new Error(e.name === "AbortError" ? "pas de réponse" : e instanceof TypeError ? "injoignable" : e.message); }
+  finally{ clearTimeout(t); }
+}
+async function pushRegister(s, force){
+  if (!pushOn() || s.demo || demo) return;
+  const v = verOf(s); if (!v) return;
+  if (!verOk(v)){ pushRes[s.id] = "EMS " + v.join(".") + " : mise à jour 1.72 nécessaire"; return; }
+  if (!force && (pushTry[s.id] && Date.now() - pushTry[s.id] < 600000)) return;
+  pushTry[s.id] = Date.now();
+  try{ const {sub, k} = await pushSub(false); if (!sub) return;
+    if (!force && pushReg[s.id] === sub.endpoint){ pushRes[s.id] = pushRes[s.id] || "inscrit"; return; }
+    await pushPost(s, {action: "subscribe", sub: sub.toJSON(), vapid: k.d, tag: String(s.id), name: (navigator.platform || "téléphone").slice(0, 30)});
+    pushReg[s.id] = sub.endpoint; store.set("pushReg", pushReg); pushRes[s.id] = "inscrit";
+  }catch(e){ pushRes[s.id] = "pas inscrit : " + e.message; delete pushReg[s.id]; store.set("pushReg", pushReg); }
+}
+function pushText(){
+  const on = pushOn(), ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  $("bPushOn").classList.toggle("hide", on); $("bPushTest").classList.toggle("hide", !on); $("bPushOff").classList.toggle("hide", !on);
+  $("pushState").textContent = !pushOk() ? (ios ? "Sur iPhone : ajoute l'app à l'écran d'accueil (iOS 16.4 ou plus) et ouvre-la depuis l'icône." : "Ce navigateur ne reçoit pas les notifications push.") :
+    !on ? "Chaque EMS (version 1.72 ou plus) t'envoie lui-même la notification, même app fermée et téléphone verrouillé : alarme, changement, fin d'alarme." :
+    "Actif. Chaque site inscrit t'envoie ses alarmes directement depuis son routeur.";
+  const list = on ? plain.filter(x => !x.demo) : [];
+  $("pushList").innerHTML = list.map(x => "<li><span>" + esc(label(x)) + "</span><span class=\"" + (/^inscrit/.test(pushRes[x.id] || (pushReg[x.id] ? "inscrit" : "")) ? "" : "warn") + "\">" +
+    esc(pushRes[x.id] || (pushReg[x.id] ? "inscrit" : "en attente de lecture du site")) + "</span></li>").join("");
+}
+async function pushAll(force){ await Promise.all(plain.filter(x => !x.demo).map(x => pushRegister(x, force))); if (!$("vManage").classList.contains("hide")) pushText(); }
+$("bPushOn").onclick = async () => {
+  unlockAudio(); $("pushMsg").textContent = "";
+  try{
+    let perm = Notification.permission; if (perm === "default") perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error(perm === "denied" ? "notifications refusées dans les réglages du téléphone (Réglages > Notifications > Cockpit BESS)" : "notifications pas autorisées");
+    const {sub} = await pushSub(true); if (!sub) throw new Error("abonnement push refusé par le téléphone");
+    pushCfg = {on: true}; store.set("push", pushCfg); pushReg = {}; store.set("pushReg", pushReg);
+    if (!notifOn()){ notif = {on: true, sound: $("iNotifSound").checked}; store.set("notif", notif); almCheck(true); notifText(); }
+    $("pushMsg").textContent = "Inscription auprès des sites…"; pushText();
+    await Promise.all(plain.filter(x => !x.demo).map(fetchSite)); await pushAll(true);
+    const n = plain.filter(x => !x.demo && pushReg[x.id]).length;
+    $("pushMsg").textContent = n ? "Push activé : " + n + " site(s) inscrit(s)." : "Push activé sur ce téléphone, mais aucun site inscrit pour l'instant (voir la liste).";
+  }catch(e){ $("pushMsg").textContent = "Pas possible : " + (e.message || e); }
+  pushText(); };
+$("bPushTest").onclick = async () => {
+  const s = plain.find(x => !x.demo && pushReg[x.id]); if (!s){ $("pushMsg").textContent = "Aucun site inscrit : rien à essayer."; return; }
+  $("pushMsg").textContent = "Demande d'essai à " + label(s) + "…";
+  try{ await pushPost(s, {action: "test", endpoint: pushReg[s.id]}); $("pushMsg").textContent = "Envoyé par " + label(s) + " : la notification arrive dans quelques secondes (tu peux fermer l'app pour voir)."; }
+  catch(e){ $("pushMsg").textContent = "Essai pas envoyé : " + e.message; } };
+$("bPushOff").onclick = async () => {
+  for (const s of plain.filter(x => !x.demo && pushReg[x.id])) pushPost(s, {action: "unsubscribe", endpoint: pushReg[s.id]}).catch(() => {});
+  try{ const {sub} = await pushSub(false); if (sub) await sub.unsubscribe(); }catch(e){}
+  pushCfg = {on: false}; store.set("push", pushCfg); pushReg = {}; store.set("pushReg", pushReg);
+  $("pushMsg").textContent = "Push arrêté : les sites ne t'envoient plus rien."; pushText(); };
 // --- mise à jour des sites (1.58) ------------------------------------------
 const majRes = {};   // id -> {t: texte, k: "ok" | "ko" | ""}
 let majBusy = false;
@@ -979,7 +1072,7 @@ async function tick(){
   const bg = document.hidden; if (bg && !(notifOn() && Date.now() - lastBg >= 60000)) return;
   busy = true; if (bg) lastBg = Date.now();
   try{ await Promise.all(sites.map(fetchSite)); if (!bg){ loadMarket(); sites.forEach(fetchSvc); } }finally{ busy = false; }
-  render(); almCheck();
+  render(); almCheck(); if (pushOn()) pushAll(false);
 }
 function restart(){ clearInterval(timer); timer = setInterval(tick, every * 1000); tick(); }
 document.addEventListener("visibilitychange", () => {
@@ -1246,7 +1339,7 @@ $("bLockOff").onclick = async () => {
   lockText();
 };
 const oldShow = showManage;
-showManage = on => { oldShow(on); if (on){ lockText(); notifText(); } };
+showManage = on => { oldShow(on); if (on){ lockText(); notifText(); pushText(); } };
 
 if (demo) sites = DEMO.map((d, i) => ({id:"demo" + i, url:"https://demo/", name:d.name, off:false, demo:true}));
 if (locked) showLock(); else render();

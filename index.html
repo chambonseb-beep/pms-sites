@@ -148,6 +148,8 @@ input[type=checkbox]{accent-color:var(--green)}
 .btn.alert{border-color:var(--red);color:var(--red);font-weight:600}
 .aggl{list-style:none;margin:0;padding:0}
 .aggl li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.toast{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:50;background:var(--red);color:#fff;border-radius:12px;padding:12px 14px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.25)}.toast.hide{display:none}
+label.chk{display:flex;align-items:center;gap:8px;margin:4px 0}
 </style>
 </head>
 <body>
@@ -160,6 +162,7 @@ input[type=checkbox]{accent-color:var(--green)}
   <nav class="tabs" id="tabs" aria-label="Vues"></nav>
 </header>
 <main>
+  <div class="toast hide" id="toast" role="status" aria-live="assertive"></div>
   <section id="vLock" class="card empty hide">
     <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#1E7364" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 9v1.5M15 9v1.5M12 9v4h-1M9.5 16c1.5 1 3.5 1 5 0"/></svg>
     <p><b>PMS Sites est verrouillée.</b></p>
@@ -284,6 +287,13 @@ input[type=checkbox]{accent-color:var(--green)}
       <p class="note" id="lockState" style="margin-top:0"></p>
       <div class="row" style="margin-top:8px"><button id="bLockOn" class="primary">Activer le verrou</button><button id="bLockOff" class="danger hide">Désactiver le verrou</button></div>
       <p class="note" id="lockMsg"></p>
+    </div>
+    <div class="card" id="cNotif"><!-- 26.12.2026 : notification quand une alarme ECpvX apparaît -->
+      <h2>Notifications d'alarme</h2>
+      <p class="note" id="notifState" style="margin-top:0"></p>
+      <label class="chk"><input type="checkbox" id="iNotifSound" checked> Avec un son</label>
+      <div class="row" style="margin-top:8px"><button id="bNotifOn" class="primary">Activer les notifications</button><button id="bNotifOff" class="danger hide">Désactiver</button><button id="bNotifTest" class="hide">Essayer</button></div>
+      <p class="note" id="notifMsg"></p>
     </div>
     <div class="card">
       <h2>Rafraîchissement</h2>
@@ -517,6 +527,81 @@ function renderTabs(){
   $("tabs").innerHTML = (sites.length > 1 ? '<button class="tab" data-v="all" aria-current="' + (view === "all") + '">Tous</button>' : "") +
     sites.map(s => '<button class="tab" data-v="' + s.id + '" aria-current="' + (view === s.id) + '">' + dot(s) + " " + esc(label(s)) + alm(s) + "</button>").join("");
 }
+// --- notifications d'alarme (26.12.2026, Seb : « PMS Sites peut envoyer une notification quand il y a une alarme ? », « passe par l'app PMS Sites ») ---
+/* Prévient (notification du téléphone, son, pastille sur l'icône) quand une alarme ECpvX apparaît ou change sur un site.
+   Une alarme déjà signalée ne l'est plus tant qu'elle ne change pas ; acquittée, elle ne l'est pas. Elle l'est de nouveau si elle disparaît puis revient.
+   Marche tant que l'app est ouverte (au premier plan ; en arrière-plan aussi sur Android et PC, une lecture par minute). App fermée : rien, il faudrait un envoi par l'EMS. */
+let notif = store.get("notif", null);            // {on, sound}
+let almSeen = store.get("almSeen", {});          // id site -> signature de l'alarme déjà signalée
+let swReg = null, audioCtx = null, lastBg = 0;
+const notifOn = () => !!(notif && notif.on);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(r => { swReg = r; }).catch(() => {});
+function unlockAudio(){ // iPhone : le son n'est permis qu'après un geste de l'utilisateur
+  try{ if (!audioCtx){ const A = window.AudioContext || window.webkitAudioContext; if (A) audioCtx = new A(); }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume(); }catch(e){} }
+document.addEventListener("pointerdown", unlockAudio, {passive: true});
+function beep(){ unlockAudio(); if (!audioCtx || audioCtx.state !== "running") return false;
+  const t0 = audioCtx.currentTime;
+  [[880, 0], [660, 0.22], [880, 0.44]].forEach(([f, dt]) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = f; o.type = "square"; g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.25, t0 + dt + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.18); o.connect(g).connect(audioCtx.destination); o.start(t0 + dt); o.stop(t0 + dt + 0.2); });
+  return true; }
+let toastT = null;
+function toast(t){ $("toast").textContent = t; $("toast").classList.remove("hide"); clearTimeout(toastT); toastT = setTimeout(() => $("toast").classList.add("hide"), 8000); }
+$("toast").onclick = () => $("toast").classList.add("hide");
+async function getReg(){ if (swReg) return swReg; if (!("serviceWorker" in navigator)) return null;
+  try{ swReg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 3000))]); }catch(e){} return swReg; }
+async function notify(title, body, tag){
+  let shown = false;
+  if (window.Notification && Notification.permission === "granted"){
+    const opt = {body, tag, renotify: true, icon: "apple-touch-icon.png", badge: "apple-touch-icon.png", requireInteraction: true};
+    try{ const r = await getReg(); if (r){ await r.showNotification(title, opt); shown = true; } }catch(e){}
+    if (!shown) try{ new Notification(title, opt); shown = true; }catch(e){} // Android / PC sans service worker
+  }
+  if (!document.hidden || !shown) toast(title + (body ? " · " + body : ""));
+  if (!notif || notif.sound !== false) beep();
+  try{ if (navigator.vibrate) navigator.vibrate([300, 150, 300]); }catch(e){}
+  window.__notifLog && window.__notifLog.push({title, body, tag, shown});
+}
+function almBadge(){ // pastille rouge sur l'icône de l'app : nombre de sites en alarme non acquittée
+  if (!notifOn() || !navigator.setAppBadge) return;
+  const n = sites.filter(s => { const a = almOf(s); return a && !almAcked(s, a); }).length;
+  try{ (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); }catch(e){} }
+function almCheck(seedOnly){
+  let ch = false; const fresh = [];
+  for (const s of sites){ const L = live[s.id]; if (!L || !L.ok) continue; // injoignable : on garde ce qu'on savait
+    const a = almOf(s);
+    if (!a){ if (s.id in almSeen){ delete almSeen[s.id]; ch = true; } continue; }
+    const sig = almSig(a); if (almSeen[s.id] === sig) continue;
+    almSeen[s.id] = sig; ch = true;
+    if (!almAcked(s, a)) fresh.push([s, a]); }
+  if (ch) store.set("almSeen", almSeen);
+  if (!seedOnly && notifOn()) for (const [s, a] of fresh)
+    notify("Alarme " + label(s), (a.level === "stop" ? "Batterie arrêtée, FCR et aFRR coupées" : "FCR et aFRR coupées") + " : " + (a.items || []).map(i => i.text).join(", "), "alm-" + s.id);
+  almBadge();
+}
+function notifText(){
+  const can = !!window.Notification, on = notifOn(), perm = can ? Notification.permission : "";
+  $("bNotifOn").classList.toggle("hide", on); $("bNotifOff").classList.toggle("hide", !on); $("bNotifTest").classList.toggle("hide", !on);
+  $("iNotifSound").checked = !notif || notif.sound !== false;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), home = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  $("notifState").textContent = !on ? "Prévient dès qu'une alarme ECpvX apparaît sur un site : notification du téléphone, son et pastille rouge sur l'icône. Seulement quand l'app est ouverte : app fermée, rien n'arrive." :
+    perm === "granted" ? "Actives. Une notification arrive dès qu'une alarme apparaît ou change, tant que l'app est ouverte" + (ios ? " (sur iPhone : au premier plan)." : " (ou en arrière-plan, une lecture par minute).") :
+    "Actives dans l'app seulement (bandeau rouge et son) : " + (!can && ios && !home ? "sur iPhone, ouvre l'app depuis l'écran d'accueil pour avoir les notifications du téléphone." :
+      perm === "denied" ? "les notifications sont refusées dans les réglages du téléphone (Réglages > Notifications > Cockpit BESS)." : "ce navigateur ne permet pas les notifications.");
+}
+$("bNotifOn").onclick = async () => {
+  unlockAudio(); let perm = window.Notification ? Notification.permission : "none";
+  if (perm === "default") try{ perm = await Notification.requestPermission(); }catch(e){}
+  notif = {on: true, sound: $("iNotifSound").checked}; store.set("notif", notif);
+  almCheck(true); // les alarmes déjà à l'écran ne déclenchent pas de notification
+  $("notifMsg").textContent = perm === "granted" ? "Notifications activées." : "Activées dans l'app (bandeau et son), sans notification du téléphone.";
+  notifText(); };
+$("bNotifOff").onclick = () => { notif = {on: false, sound: $("iNotifSound").checked}; store.set("notif", notif);
+  try{ navigator.clearAppBadge && navigator.clearAppBadge().catch(() => {}); }catch(e){}
+  $("notifMsg").textContent = "Notifications désactivées."; notifText(); };
+$("iNotifSound").onchange = () => { notif = Object.assign({on: false}, notif, {sound: $("iNotifSound").checked}); store.set("notif", notif); if (notif.sound) beep(); };
+$("bNotifTest").onclick = () => { unlockAudio(); notify("Essai : alarme Cockpit BESS", "Voici à quoi ressemble une alarme.", "essai"); $("notifMsg").textContent = "Essai envoyé."; };
 // --- mise à jour des sites (1.58) ------------------------------------------
 const majRes = {};   // id -> {t: texte, k: "ok" | "ko" | ""}
 let majBusy = false;
@@ -889,9 +974,12 @@ window.__rev = {get rows(){ return revRows; }, cfg: revCfg, setSites(l){ sites =
 // --- boucle de lecture ----------------------------------------------------
 let timer = null, busy = false;
 async function tick(){
-  if (busy || document.hidden || locked) return; busy = true;
-  try{ await Promise.all(sites.map(fetchSite)); loadMarket(); sites.forEach(fetchSvc); }finally{ busy = false; }
-  render();
+  if (busy || locked) return;
+  // en arrière-plan : rien, sauf avec les notifications d'alarme (une lecture par minute, sites seulement ; l'iPhone suspend l'app de toute façon)
+  const bg = document.hidden; if (bg && !(notifOn() && Date.now() - lastBg >= 60000)) return;
+  busy = true; if (bg) lastBg = Date.now();
+  try{ await Promise.all(sites.map(fetchSite)); if (!bg){ loadMarket(); sites.forEach(fetchSvc); } }finally{ busy = false; }
+  render(); almCheck();
 }
 function restart(){ clearInterval(timer); timer = setInterval(tick, every * 1000); tick(); }
 document.addEventListener("visibilitychange", () => {
@@ -1158,7 +1246,7 @@ $("bLockOff").onclick = async () => {
   lockText();
 };
 const oldShow = showManage;
-showManage = on => { oldShow(on); if (on) lockText(); };
+showManage = on => { oldShow(on); if (on){ lockText(); notifText(); } };
 
 if (demo) sites = DEMO.map((d, i) => ({id:"demo" + i, url:"https://demo/", name:d.name, off:false, demo:true}));
 if (locked) showLock(); else render();

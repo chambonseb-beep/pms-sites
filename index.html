@@ -936,16 +936,20 @@ const mwSaisi = s => revCfg.mw[s.id] || (s.demo ? ({demo2:{fcr:0.1, up:0, dn:0},
 /* Seb (18.12.2026) : « quand il y a de la FCR il n'y a que de la FCR ». Un bloc de 4 h où l'ECGrid annonce de la FCR
    réservée ne compte aucune aFRR, ni capacité ni énergie, même si l'ECGrid annonce aussi une réservation aFRR. */
 const FCR_MIN_KW = 1;
+/* Seb (30.12.2026) : « pourquoi Spaeter a de l'aFRR alors qu'il n'y en a pas ? ». Une réservation aFRR lue sur l'ECGrid
+   sous 10 kW (reste de mesure) compte pour 0, et la règle du seuil (batterie au-delà du seuil = aFRR) ne sert que pour
+   des MW aFRR saisis à la main (site sans ECGrid) : jamais pour un site dont les MW sont lus sur l'ECGrid. */
+const AFRR_MIN_KW = 10, afrrKw = v => (v || 0) >= AFRR_MIN_KW ? v : 0;
 function ecgridOf(s){
   const L = live[s.id], st = L && L.data && L.data.status;
   if (s.demo && s.id === "demo0") return {fcr:0.2, up:0.15, dn:0.15, now:true};
   const days = L && L.svc ? Object.values(L.svc).filter(v => v.src === "ecgrid" && Array.isArray(v.b)) : [];
   if (days.length){ const a = [0, 0, 0]; let n = 0;
-    for (const v of days) for (const x of v.b) if (x){ const f = (x[0] || 0) >= FCR_MIN_KW; a[0] += x[0] || 0; a[1] += f ? 0 : x[1] || 0; a[2] += f ? 0 : x[2] || 0; n++; }
-    if (n) return {fcr: a[0] / n / 1000, up: a[1] / n / 1000, dn: a[2] / n / 1000, now:false}; }
+    for (const v of days) for (const x of v.b) if (x){ const f = (x[0] || 0) >= FCR_MIN_KW; a[0] += x[0] || 0; a[1] += f ? 0 : afrrKw(x[1]); a[2] += f ? 0 : afrrKw(x[2]); n++; }
+    if (n) return {fcr: a[0] / n / 1000, up: afrrKw(a[1] / n) / 1000, dn: afrrKw(a[2] / n) / 1000, now:false}; }
   const v = st && st.svc_now;
   if (v){ const f = (v.fcr_kw || 0) >= FCR_MIN_KW;
-    return {fcr: (v.fcr_kw || 0) / 1000, up: f ? 0 : (v.afrr_up_kw || 0) / 1000, dn: f ? 0 : (v.afrr_down_kw || 0) / 1000, now:true}; }
+    return {fcr: (v.fcr_kw || 0) / 1000, up: f ? 0 : afrrKw(v.afrr_up_kw) / 1000, dn: f ? 0 : afrrKw(v.afrr_down_kw) / 1000, now:true}; }
   return null;
 }
 const mwOf = s => ecgridOf(s) || mwSaisi(s);
@@ -961,7 +965,8 @@ function revDay(s, d, m, k){
   if (real && !reserved && (real.hd || real.hc)){
     // site sans ECGrid (1.66) : capacités saisies, énergie = batterie au-dessus du seuil (décharge UP, charge DOWN)
     const bin = real.bin_kw || 10, thr = seuilOf(s), eur = (market.offreEurMWh || 500) * (m.fx || 0.93) / 1000;
-    const ene = (mw.up ? auDessus(real.hd, bin, thr) : 0) + (mw.dn ? auDessus(real.hc, bin, thr) : 0);
+    const lu = !!ecgridOf(s);   // MW lus sur l'ECGrid : pas de règle du seuil, l'aFRR délivrée vient de l'EMS (eu / ed)
+    const ene = lu ? 0 : (mw.up ? auDessus(real.hd, bin, thr) : 0) + (mw.dn ? auDessus(real.hc, bin, thr) : 0);
     return {fcr: (mw.fcr || 0) * (m.fcr || 0) * k.f, cap: ((mw.up || 0) * (m.capUp || 0) + (mw.dn || 0) * (m.capDn || 0)) * k.a,
       ene: ene * eur * k.a, real: true};
   }
@@ -972,10 +977,10 @@ function revDay(s, d, m, k){
     // qu'à la journée : seule la part des blocs aFRR sans FCR est gardée (0 quand la FCR couvre tous les blocs aFRR).
     let nA = 0, nLibre = 0, nX = 0, nXLibre = 0;
     real.b.forEach((x, i) => { if (!x) return; fcr += (x[0] || 0) / 1000 * (m.fcrB ? m.fcrB[i] || 0 : (m.fcr || 0) / 6);
-      const f = (x[0] || 0) >= FCR_MIN_KW, a = (x[1] || 0) + (x[2] || 0) > 0; nX++; if (!f) nXLibre++;
+      const f = (x[0] || 0) >= FCR_MIN_KW, a = afrrKw(x[1]) + afrrKw(x[2]) > 0; nX++; if (!f) nXLibre++;
       if (a){ nA++; if (!f) nLibre++; }
       if (f) return;
-      up += (x[1] || 0) / 1000 * (m.capUp || 0) / 6; dn += (x[2] || 0) / 1000 * (m.capDn || 0) / 6; });
+      up += afrrKw(x[1]) / 1000 * (m.capUp || 0) / 6; dn += afrrKw(x[2]) / 1000 * (m.capDn || 0) / 6; });
     const part = nA ? nLibre / nA : nX ? nXLibre / nX : 1;
     const eur = (market.offreEurMWh || 500) * (m.fx || 0.93) / 1000;
     return {fcr: fcr * k.f, cap: (up + dn) * k.a, ene: ((real.eu || 0) + (real.ed || 0)) * part * eur * k.a, real: true};

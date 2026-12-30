@@ -985,9 +985,13 @@ function revDay(s, d, m, k){
     const eur = (market.offreEurMWh || 500) * (m.fx || 0.93) / 1000;
     return {fcr: fcr * k.f, cap: (up + dn) * k.a, ene: ((real.eu || 0) + (real.ed || 0)) * part * eur * k.a, real: true};
   }
+  // Seb (30.12.2026) : « la batterie est arrêtée » : rien d'estimé pour un site dont une alarme arrête la batterie
+  if (arretOf(s)) return {fcr: 0, cap: 0, ene: 0, real: false};
   return {fcr: (mw.fcr || 0) * (m.fcr || 0) * k.f, cap: ((mw.up || 0) * (m.capUp || 0) + (mw.dn || 0) * (m.capDn || 0)) * k.a,
     ene: m.eneUp == null ? null : ((mw.up || 0) * m.eneUp + (mw.dn || 0) * (m.eneDn || 0)) * k.a, real: false};
 }
+// batterie arrêtée par une alarme de l'ECpvX (niveau « stop », EMS 1.69 ou plus)
+const arretOf = s => { const a = typeof almOf === "function" ? almOf(s) : null; return !!a && a.level === "stop"; };
 let revRows = [];
 const chf = v => v == null ? "–" : (Math.abs(v) >= 10000 ? (v / 1000).toFixed(1).replace(".", ",") + " k" : Math.round(v).toLocaleString("fr-CH")) + " CHF";
 function renderRev(){
@@ -1038,6 +1042,7 @@ function renderRev(){
   $("revNote").innerHTML = "Revenu de marché d'une batterie de 1 MW (dashboards FCR et aFRR Suisse) × MW engagés, après frais agrégateur. " +
     "aFRR énergie : offres à ±" + (market.offreEurMWh || 500) + " €/MWh payées au prix offert, énergie activée à la seconde. " +
     "Le réel dépend des batteries (disponibilité, SOC, adjudication) : il sera un peu différent." +
+    (list.some(arretOf) ? " <b>Batterie arrêtée par une alarme (" + list.filter(arretOf).map(x => esc(x.name || "site")).join(", ") + ") : aucun revenu estimé.</b>" : "") +
     (gaps.length ? " Énergie aFRR inconnue le " + gaps.join(", ") + " (compté 0)." : "") +
     (repris.length ? " Prix du marché pas encore connus le " + repris.join(", ") + " : ceux du " + days[days.length - 1].slice(8, 10) + "." + days[days.length - 1].slice(5, 7) + " sont repris." : "") + " Prix au " + esc(market.maj || "") + ".";
   renderRevSet(list); drawRev();

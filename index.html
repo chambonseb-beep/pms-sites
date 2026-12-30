@@ -617,6 +617,7 @@ $("bNotifTest").onclick = () => { unlockAudio(); notify("Essai : alarme Cockpit 
 let pushCfg = store.get("push", null);           // {on}
 let pushReg = store.get("pushReg", {});          // id site -> endpoint inscrit
 const pushTry = {}, pushRes = {};                // id site -> instant de la dernière tentative / texte du résultat
+const pushNeed = {};                             // 1.73 : id site -> l'EMS demande le mot de passe de l'interface
 const PUSH_MIN = [1, 72];
 const pushOk = () => "serviceWorker" in navigator && "PushManager" in window && !!window.Notification;
 const pushOn = () => !!(pushCfg && pushCfg.on);
@@ -638,17 +639,24 @@ async function pushSub(make){
   if (!sub && make) sub = await r.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: k.pub});
   return {sub, k};
 }
-async function pushPost(s, body){
+/* EMS 1.73 (analyse cyber du 30.12.2026) : l'inscription demande le mot de passe de l'interface du site (gardé dans la
+   liste chiffrée s'il y est, sinon saisi dans la liste ci-dessous) ; une 1.72 ignore l'en-tête. */
+const basic = pw => "Basic " + btoa(String.fromCharCode(...new TextEncoder().encode("ems:" + pw)));
+async function pushPost(s, body, pw){
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
-  try{ const r = await fetch(s.url + "api/push", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), credentials: "omit", cache: "no-store", signal: ctl.signal});
+  const hd = {"Content-Type": "application/json"}; if (pw) hd.Authorization = basic(pw);
+  try{ const r = await fetch(s.url + "api/push", {method: "POST", headers: hd, body: JSON.stringify(body), credentials: "omit", cache: "no-store", signal: ctl.signal});
     let j = {}; try{ j = await r.json(); }catch(e){}
+    if (r.status === 401 && verOk173(verOf(s))){ const e = new Error(pw ? "mot de passe refusé" : "mot de passe de l'interface nécessaire"); e.needPw = true; throw e; }
+    if (r.status === 429){ const e = new Error(j.error || "trop d'essais de mot de passe : réessaie plus tard"); e.needPw = true; throw e; }
     if (r.status === 404 || r.status === 405 || r.status === 401) throw new Error("EMS 1.72 ou plus récent nécessaire");
     if (!r.ok || !j.ok) throw new Error(j.error || "réponse " + r.status);
     return j;
-  }catch(e){ throw new Error(e.name === "AbortError" ? "pas de réponse" : e instanceof TypeError ? "injoignable" : e.message); }
+  }catch(e){ if (e.needPw) throw e; throw new Error(e.name === "AbortError" ? "pas de réponse" : e instanceof TypeError ? "injoignable" : e.message); }
   finally{ clearTimeout(t); }
 }
-async function pushRegister(s, force){
+const verOk173 = v => !!v && (v[0] > 1 || (v[0] === 1 && (v[1] || 0) >= 73));
+async function pushRegister(s, force, pw){
   if (!pushOn() || s.demo || demo) return;
   const v = verOf(s); if (!v) return;
   if (!verOk(v)){ pushRes[s.id] = "EMS " + v.join(".") + " : mise à jour 1.72 nécessaire"; return; }
@@ -656,9 +664,10 @@ async function pushRegister(s, force){
   pushTry[s.id] = Date.now();
   try{ const {sub, k} = await pushSub(false); if (!sub) return;
     if (!force && pushReg[s.id] === sub.endpoint){ pushRes[s.id] = pushRes[s.id] || "inscrit"; return; }
-    await pushPost(s, {action: "subscribe", sub: sub.toJSON(), vapid: k.d, tag: String(s.id), name: (navigator.platform || "téléphone").slice(0, 30)});
-    pushReg[s.id] = sub.endpoint; store.set("pushReg", pushReg); pushRes[s.id] = "inscrit";
-  }catch(e){ pushRes[s.id] = "pas inscrit : " + e.message; delete pushReg[s.id]; store.set("pushReg", pushReg); }
+    await pushPost(s, {action: "subscribe", sub: sub.toJSON(), vapid: k.d, tag: String(s.id), name: (navigator.platform || "téléphone").slice(0, 30)}, pw || s.pw);
+    pushReg[s.id] = sub.endpoint; store.set("pushReg", pushReg); pushRes[s.id] = "inscrit"; delete pushNeed[s.id];
+    if (pw && canKeepPw() && s.pw !== pw){ s.pw = pw; save(); }
+  }catch(e){ pushRes[s.id] = "pas inscrit : " + e.message; if (e.needPw) pushNeed[s.id] = true; delete pushReg[s.id]; store.set("pushReg", pushReg); }
 }
 function pushText(){
   const on = pushOn(), ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -669,6 +678,14 @@ function pushText(){
   const list = on ? plain.filter(x => !x.demo) : [];
   $("pushList").innerHTML = list.map(x => "<li><span>" + esc(label(x)) + "</span><span class=\"" + (/^inscrit/.test(pushRes[x.id] || (pushReg[x.id] ? "inscrit" : "")) ? "" : "warn") + "\">" +
     esc(pushRes[x.id] || (pushReg[x.id] ? "inscrit" : "en attente de lecture du site")) + "</span></li>").join("");
+  // 1.73 : site qui demande le mot de passe de l'interface : champ et bouton « Inscrire » sous sa ligne
+  [...$("pushList").children].forEach((li, i) => { const x = list[i]; if (!pushNeed[x.id]) return;
+    const row = document.createElement("div"); row.className = "row"; row.style.cssText = "gap:8px;width:100%";
+    const inp = document.createElement("input"); inp.type = "password"; inp.placeholder = "Mot de passe de l'interface"; inp.autocomplete = "current-password"; inp.style.flex = "1";
+    const b = document.createElement("button"); b.className = "btn"; b.textContent = "Inscrire";
+    const go = async () => { if (!inp.value) { inp.focus(); return; } b.disabled = true; pushRes[x.id] = "inscription…"; await pushRegister(x, true, inp.value); pushText(); };
+    b.addEventListener("click", go); inp.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+    row.appendChild(inp); row.appendChild(b); li.appendChild(row); });
 }
 async function pushAll(force){ await Promise.all(plain.filter(x => !x.demo).map(x => pushRegister(x, force))); if (!$("vManage").classList.contains("hide")) pushText(); }
 $("bPushOn").onclick = async () => {
